@@ -173,4 +173,84 @@ describe("onError", () => {
       });
     });
   });
+
+  // GHSA-47jr-3pqf-jj96
+  describe("database errors", () => {
+    function sent(err) {
+      getOnErrorHandler(true)(err, req, res, next);
+
+      return JSON.parse(JSON.stringify(send.firstCall.args[0]));
+    }
+
+    const errmsg =
+      "Executor error during find command: database.customers :: caused by :: Failed to parse number 'alice-password' in $convert with no onError value: Did not consume whole string.";
+
+    it("does not send the message of a server error", () => {
+      const body = sent(
+        new mongoose.mongo.MongoServerError({
+          ok: 0,
+          errmsg,
+          code: 241,
+          codeName: "ConversionFailure",
+        })
+      );
+
+      assert.deepEqual(body, {
+        name: "MongoServerError",
+        message: "Database error",
+        code: 241,
+        codeName: "ConversionFailure",
+        ok: 0,
+      });
+    });
+
+    it("recognizes an error of another copy of the driver by its name", () => {
+      const err = new Error(errmsg);
+      err.name = "MongoServerError";
+      err.errmsg = errmsg;
+      err.errorResponse = { errmsg };
+      err.code = 241;
+
+      const body = sent(err);
+
+      assert.deepEqual(body, {
+        name: "MongoServerError",
+        message: "Database error",
+        code: 241,
+      });
+    });
+
+    it("keeps the details of a duplicate key error", () => {
+      const message =
+        'E11000 duplicate key error collection: database.customers index: name_1 dup key: { name: "John" }';
+
+      const body = sent(
+        new mongoose.mongo.MongoServerError({
+          ok: 0,
+          errmsg: message,
+          code: 11000,
+          codeName: "DuplicateKey",
+          keyPattern: { name: 1 },
+          keyValue: { name: "John" },
+        })
+      );
+
+      assert.deepEqual(body, {
+        name: "MongoServerError",
+        message,
+        code: 11000,
+        codeName: "DuplicateKey",
+        ok: 0,
+        keyPattern: { name: 1 },
+        keyValue: { name: "John" },
+      });
+    });
+
+    it("leaves mongoose errors alone", () => {
+      const body = sent(new mongoose.Error("buffering timed out"));
+
+      assert.equal(body.name, "MongooseError");
+      assert.equal(body.message, "buffering timed out");
+    });
+  });
 });

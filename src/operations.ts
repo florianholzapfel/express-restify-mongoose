@@ -57,6 +57,30 @@ export function operations(
     return req.erm.query && { ...req.erm.query, distinct: undefined };
   }
 
+  /**
+   * Rejects query options that filter or sort by a key the request may not
+   * read, see Filter.isQueryExcluded.
+   */
+  function guarded(handler: RequestHandler): RequestHandler {
+    return function (req, res, next) {
+      if (
+        filter.isQueryExcluded(req.erm.query, {
+          access: req.access,
+          modelName: model.modelName,
+        })
+      ) {
+        return errorHandler(
+          new Error("excluded_field_in_query"),
+          req,
+          res,
+          next
+        );
+      }
+
+      return handler(req, res, next);
+    };
+  }
+
   const getItems: RequestHandler = function (req, res, next) {
     const contextModel = req.erm.model;
     if (!contextModel) {
@@ -392,13 +416,13 @@ export function operations(
   };
 
   return {
-    getItems,
-    getCount,
-    getItem,
-    getShallow,
-    createObject,
-    modifyObject,
-    deleteItems,
+    getItems: guarded(getItems),
+    getCount: guarded(getCount),
+    getItem: guarded(getItem),
+    getShallow: guarded(getShallow),
+    createObject: guarded(createObject),
+    modifyObject: guarded(modifyObject),
+    deleteItems: guarded(deleteItems),
     deleteItem,
   };
 }

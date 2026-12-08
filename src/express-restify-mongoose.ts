@@ -232,6 +232,8 @@ export function serve(
     prepareQuery,
     serveOptions.preMiddleware,
     serveOptions.preDelete,
+    // deleteItems takes a query, its access decides which keys it may filter by
+    accessMiddleware,
     ops.deleteItems,
     prepareOutput
   );

@@ -196,6 +196,26 @@ export default function (createFn, setup, dismantle) {
         );
       });
 
+      it("GET /Customer?query&sort 200 - may filter and sort by private fields", (done) => {
+        request.get(
+          {
+            url: `${testUrl}/api/v1/Customer`,
+            qs: {
+              query: JSON.stringify({ age: 12, comment: "Boo" }),
+              sort: "-age",
+            },
+            json: true,
+          },
+          (err, res, body) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 200);
+            assert.equal(body.length, 1);
+            assert.equal(body[0].age, 12);
+            done();
+          }
+        );
+      });
+
       it("GET /Customer?distinct=age 200", (done) => {
         request.get(
           {
@@ -1376,6 +1396,232 @@ export default function (createFn, setup, dismantle) {
             done();
           }
         );
+      });
+
+      [
+        { path: "customer", populate: { path: "returns" } },
+        { path: "customer", populate: { path: "purchases.item" } },
+        { path: "customer", populate: { path: "returns purchases.item" } },
+      ].forEach((populate) => {
+        it(`GET /Invoice?populate=${JSON.stringify(populate)} 200 - filters nested populate`, (done) => {
+          request.get(
+            {
+              url: `${testUrl}/api/v1/Invoice`,
+              qs: {
+                populate: JSON.stringify(populate),
+              },
+              json: true,
+            },
+            (err, res, body) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 200);
+
+              const { customer } = body.find(
+                (item) => item.customer.name === "Bob"
+              );
+
+              assert.equal(customer.age, undefined);
+              assert.equal(customer.comment, undefined);
+              assert.equal(customer.purchases[0].number, undefined);
+
+              const products = [];
+
+              if (populate.populate.path.includes("returns")) {
+                products.push(customer.returns[0]);
+              }
+
+              if (populate.populate.path.includes("purchases.item")) {
+                products.push(customer.purchases[0].item);
+              }
+
+              assert.ok(products.length > 0);
+
+              products.forEach((item) => {
+                assert.equal(item.name, "Bobsleigh");
+                assert.equal(item.price, undefined);
+                assert.deepEqual(item.department, {});
+              });
+
+              done();
+            }
+          );
+        });
+      });
+
+      // GHSA-xp96-5gg4-rm9h, GHSA-47jr-3pqf-jj96: filtering or sorting by an
+      // excluded field discloses it, one bit or one error message at a time
+      describe("excluded fields in query options", () => {
+        const rejected = [
+          ["/Customer", { query: { age: 12 } }],
+          ["/Customer", { query: { age: { $gte: 1 } } }],
+          ["/Customer", { query: { comment: { $regex: "^B" } } }],
+          ["/Customer", { query: { "favorites.animal": "Boar" } }],
+          ["/Customer", { query: { favorites: { animal: "Boar" } } }],
+          ["/Customer", { query: { "purchases.0.number": 2 } }],
+          [
+            "/Customer",
+            { query: { purchases: { $elemMatch: { number: 2 } } } },
+          ],
+          ["/Customer", { query: { $or: [{ name: "x" }, { age: 12 }] } }],
+          ["/Customer", { query: { $expr: { $gt: ["$age", 1] } } }],
+          ["/Customer", { query: { $expr: { $toInt: "$comment" } } }],
+          [
+            "/Customer",
+            {
+              query: {
+                $expr: { $toInt: { $objectToArray: "$$ROOT" } },
+              },
+            },
+          ],
+          ["/Customer", { query: { $expr: { $toInt: "$$CURRENT.comment" } } }],
+          [
+            "/Customer",
+            { query: { $expr: { $toInt: { $getField: "comment" } } } },
+          ],
+          [
+            "/Customer",
+            {
+              query: {
+                $jsonSchema: { properties: { comment: { pattern: "^B" } } },
+              },
+            },
+          ],
+          ["/Customer", { sort: "age" }],
+          ["/Customer", { sort: "name -age" }],
+          ["/Customer", { sort: { comment: -1 } }],
+          ["/Customer/count", { query: { age: { $gte: 1 } } }],
+          [
+            "/Invoice",
+            { populate: { path: "customer", match: { age: 12 } } },
+          ],
+          [
+            "/Invoice",
+            {
+              populate: {
+                path: "customer",
+                match: { $expr: { $toInt: "$comment" } },
+              },
+            },
+          ],
+          [
+            "/Invoice",
+            { populate: { path: "customer", options: { sort: "-age" } } },
+          ],
+        ];
+
+        const qs = (options) =>
+          Object.fromEntries(
+            Object.entries(options).map(([key, value]) => [
+              key,
+              typeof value === "string" ? value : JSON.stringify(value),
+            ])
+          );
+
+        rejected.forEach(([path, options]) => {
+          it(`GET ${path}?${JSON.stringify(options)} 400`, (done) => {
+            request.get(
+              {
+                url: `${testUrl}/api/v1${path}`,
+                qs: qs(options),
+                json: true,
+              },
+              (err, res, body) => {
+                assert.ok(!err);
+                assert.equal(res.statusCode, 400);
+                assert.deepEqual(body, {
+                  name: "Error",
+                  message: "excluded_field_in_query",
+                });
+                done();
+              }
+            );
+          });
+        });
+
+        ["", "/shallow"].forEach((suffix) => {
+          it(`GET /Customer/:id${suffix}?query={"age":12} 400`, (done) => {
+            request.get(
+              {
+                url: `${testUrl}/api/v1/Customer/${customer._id}${suffix}`,
+                qs: qs({ query: { age: 12 } }),
+                json: true,
+              },
+              (err, res, body) => {
+                assert.ok(!err);
+                assert.equal(res.statusCode, 400);
+                assert.equal(body.message, "excluded_field_in_query");
+                done();
+              }
+            );
+          });
+        });
+
+        it('DELETE /Customer?query={"age":12} 400 - deletes nothing', (done) => {
+          request.del(
+            {
+              url: `${testUrl}/api/v1/Customer`,
+              qs: qs({ query: { age: 12 } }),
+              json: true,
+            },
+            (err, res, body) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 400);
+              assert.equal(body.message, "excluded_field_in_query");
+
+              db.models.Customer.countDocuments({ name: "Bob" })
+                .then((count) => {
+                  assert.equal(count, 1);
+                  done();
+                })
+                .catch(done);
+            }
+          );
+        });
+
+        it("GET /Customer 200 - may filter and sort by other fields", (done) => {
+          request.get(
+            {
+              url: `${testUrl}/api/v1/Customer`,
+              qs: qs({
+                query: {
+                  name: "Bob",
+                  "purchases.item": String(product._id),
+                  $expr: { $eq: ["$name", "Bob"] },
+                },
+                sort: "-name",
+              }),
+              json: true,
+            },
+            (err, res, body) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 200);
+              assert.equal(body.length, 1);
+              assert.equal(body[0].name, "Bob");
+              done();
+            }
+          );
+        });
+
+        it("GET /Customer 400 - database error does not quote document values", (done) => {
+          request.get(
+            {
+              url: `${testUrl}/api/v1/Customer`,
+              qs: qs({ query: { $expr: { $toInt: "$name" } } }),
+              json: true,
+            },
+            (err, res, body) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 400);
+              assert.equal(body.name, "MongoServerError");
+              assert.equal(body.message, "Database error");
+              assert.equal(body.code, 241);
+              assert.ok(!JSON.stringify(body).includes("Bob"));
+              assert.ok(!("errmsg" in body));
+              assert.ok(!("errorResponse" in body));
+              done();
+            }
+          );
+        });
       });
 
       it("GET /Customer?distinct=age 200", (done) => {
