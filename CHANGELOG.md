@@ -1,5 +1,17 @@
 # Changelog
 
+### 9.0.16
+
+- **security:** `query`, `sort`, `populate.match` and `populate.options.sort` may no longer reference a private or protected field the request has no access to. Such fields were removed from responses, but a client could still filter and sort by them and recover their values from which documents matched, for example with `GET /Model/count?query={"apiToken":{"$gte":"…"}}`. These requests are now rejected with `400` and the message `excluded_field_in_query` — CWE-200, CWE-203. [GHSA-xp96-5gg4-rm9h]
+  - the check covers fields nested in `$and`, `$or`, `$nor`, `$not`, `$elemMatch` and `$all`, field references in `$expr`, and the `$$ROOT` and `$$CURRENT` variables. `$getField` and `$jsonSchema` are rejected on models that have excluded fields, the paths they read can not be told from the request.
+  - it applies to `GET /Model`, `GET /Model/count`, `GET /Model/:id`, `GET /Model/:id/shallow`, `DELETE /Model` and to `populate` on create and update. For `populate`, the excluded fields of the populated model are used.
+  - a parent of an excluded field can still be tested with `$elemMatch`, `$exists` and `$size` (`{"purchases":{"$elemMatch":{"item":"…"}}}` with `purchases.number` excluded), and its other children can be queried directly. Comparing or sorting by the parent as a whole is rejected.
+  - **behaviour change:** clients that filtered or sorted by an excluded field without the access to read it now receive `400`. Requests with `private` access are unaffected.
+- **security:** the default `onError` handler no longer sends the message of MongoDB driver errors to the client. The server writes these messages and quotes document data in them, so a failing `$expr` conversion (`{"$expr":{"$toInt":"$password"}}`) returned the value of a private field in the `400` response. The response now carries `name`, `code`, `codeName`, `ok` and the message `Database error`. Duplicate key errors (`E11000`) keep their `message`, `keyPattern` and `keyValue` — CWE-209. [GHSA-47jr-3pqf-jj96]
+- **security:** private and protected fields are now removed from nested populated documents. Only the first level of `populate` was filtered, so `populate={"path":"customer","populate":{"path":"returns"}}` returned the excluded fields of the documents below it.
+- **behaviour change:** the `access` function now also runs on `DELETE /Model`, where it decides which fields the delete query may filter by. It was not called on that route before.
+- removed the `dot-prop` dependency, which is no longer used.
+
 ### 9.0.15
 
 - **security:** the default `onError` handler no longer sends `reason`, `cause` or nested stack traces to the client. It removed the outer `stack` and the `reason` of each validation error, but not a top-level `reason`, so the response relied on `serialize-error` not emitting the stack of that nested error. Releases before 8.0.0 returned `reason.stack` for every query cast error (a malformed `_id`, for example), disclosing server file paths; 8.0.0 and later did not, and the handler now strips these properties explicitly — CWE-209. [GHSA-458w-52fm-563f]
