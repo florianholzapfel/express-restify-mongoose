@@ -1,4 +1,3 @@
-import dotProp from "dot-prop";
 import mongoose from "mongoose";
 import { detective } from "./detective.js";
 import {
@@ -9,7 +8,62 @@ import {
 import { QueryOptions } from "./getQuerySchema.js";
 import { Access, ExcludedMap, FilteredKeys } from "./types";
 import { weedout } from "./weedout.js";
-const { get: getProperty, has: hasProperty } = dotProp; // Because we're using an older version of dotProp that supports CommonJS
+
+type PopulatedPath = {
+  path: string;
+  model?: string | undefined;
+  populate?: unknown;
+};
+
+/**
+ * Lists the paths of a populate, which mongoose takes as `"a b"`, as
+ * `{ path: "a b", populate }` or as an array of those.
+ */
+function normalizePopulate(populate: unknown): PopulatedPath[] {
+  if (typeof populate === "string") {
+    return populate
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((path) => ({ path }));
+  }
+
+  if (Array.isArray(populate)) {
+    return populate.flatMap(normalizePopulate);
+  }
+
+  if (typeof populate !== "object" || populate === null) {
+    return [];
+  }
+
+  const item = populate as Record<string, unknown>;
+
+  return normalizePopulate(item.path).map(({ path }) => ({
+    path,
+    model: typeof item.model === "string" ? item.model : undefined,
+    populate: item.populate,
+  }));
+}
+
+/**
+ * Gets the values at a path, looking into the elements of arrays on the way:
+ * `purchases.item` yields the item of every purchase.
+ */
+function getValues(item: unknown, path: string): unknown[] {
+  let values = [item];
+
+  for (const key of path.split(".")) {
+    values = values
+      .flat(Infinity)
+      .filter(
+        (value): value is Record<string, unknown> =>
+          typeof value === "object" && value !== null
+      )
+      .map((value) => value[key])
+      .filter((value) => value !== undefined && value !== null);
+  }
+
+  return values;
+}
 
 export class Filter {
   excludedMap: ExcludedMap = new Map();
@@ -244,68 +298,60 @@ export class Filter {
   }
 
   /**
-   * Removes excluded keys from a document with populated subdocuments.
+   * Removes excluded keys from the populated subdocuments of a document, at
+   * every level of a nested populate.
    */
-  private filterPopulatedItem<
-    T extends Record<string, unknown> | Record<string, unknown>[]
-  >(
-    item: T,
+  private filterPopulatedItem(
+    item: unknown,
     options: {
       access: Access;
-      modelName: string;
-      populate: Exclude<QueryOptions["populate"], undefined | string>;
+      modelName: string | undefined;
+      populate: unknown;
     }
-  ): T {
+  ): void {
     if (Array.isArray(item)) {
-      return item.map((i) => this.filterPopulatedItem(i, options)) as T;
+      for (const i of item) {
+        this.filterPopulatedItem(i, options);
+      }
+
+      return;
     }
 
-    for (let i = 0; i < options.populate.length; i++) {
-      if (!options.populate[i].path) {
-        continue;
-      }
+    if (typeof item !== "object" || item === null) {
+      return;
+    }
 
-      const model = this.excludedMap.get(options.modelName)?.model;
+    const model =
+      options.modelName && this.excludedMap.get(options.modelName)?.model;
 
-      if (!model) {
-        continue;
-      }
+    for (const populate of normalizePopulate(options.populate)) {
+      let modelName = populate.model;
 
-      const excluded = this.getExcluded({
-        access: options.access,
-        modelName: detective(model, options.populate[i].path),
-      });
-
-      if (hasProperty(item, options.populate[i].path)) {
-        this.filterItem(
-          getProperty(item, options.populate[i].path) as T,
-          excluded
-        );
-      } else {
-        const pathToArray = options.populate[i].path
-          .split(".")
-          .slice(0, -1)
-          .join(".");
-
-        if (hasProperty(item, pathToArray)) {
-          const array = getProperty(item, pathToArray);
-          const pathToObject = options.populate[i].path
-            .split(".")
-            .slice(-1)
-            .join(".");
-
-          if (Array.isArray(array)) {
-            this.filterItem(
-              // @ts-expect-error this is fine 🐶🔥
-              array.map((element) => getProperty(element, pathToObject)),
-              excluded
-            );
-          }
+      if (!modelName && model) {
+        try {
+          modelName = detective(model, populate.path);
+        } catch {
+          modelName = undefined;
         }
       }
-    }
 
-    return item;
+      const excluded = modelName
+        ? this.getExcluded({ access: options.access, modelName })
+        : [];
+
+      for (const value of getValues(item, populate.path)) {
+        this.filterItem(
+          value as Record<string, unknown> | Record<string, unknown>[],
+          excluded
+        );
+
+        this.filterPopulatedItem(value, {
+          access: options.access,
+          modelName,
+          populate: populate.populate,
+        });
+      }
+    }
   }
 
   /**
@@ -326,13 +372,11 @@ export class Filter {
 
     const filtered = this.filterItem(resource, excluded);
 
-    if (options?.populate) {
-      this.filterPopulatedItem(filtered, {
-        access: options.access,
-        modelName: options.modelName,
-        populate: options.populate,
-      });
-    }
+    this.filterPopulatedItem(filtered, {
+      access: options.access,
+      modelName: options.modelName,
+      populate: options?.populate,
+    });
 
     return filtered;
   }

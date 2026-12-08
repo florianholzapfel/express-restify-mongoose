@@ -1398,6 +1398,56 @@ export default function (createFn, setup, dismantle) {
         );
       });
 
+      [
+        { path: "customer", populate: { path: "returns" } },
+        { path: "customer", populate: { path: "purchases.item" } },
+        { path: "customer", populate: { path: "returns purchases.item" } },
+      ].forEach((populate) => {
+        it(`GET /Invoice?populate=${JSON.stringify(populate)} 200 - filters nested populate`, (done) => {
+          request.get(
+            {
+              url: `${testUrl}/api/v1/Invoice`,
+              qs: {
+                populate: JSON.stringify(populate),
+              },
+              json: true,
+            },
+            (err, res, body) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 200);
+
+              const { customer } = body.find(
+                (item) => item.customer.name === "Bob"
+              );
+
+              assert.equal(customer.age, undefined);
+              assert.equal(customer.comment, undefined);
+              assert.equal(customer.purchases[0].number, undefined);
+
+              const products = [];
+
+              if (populate.populate.path.includes("returns")) {
+                products.push(customer.returns[0]);
+              }
+
+              if (populate.populate.path.includes("purchases.item")) {
+                products.push(customer.purchases[0].item);
+              }
+
+              assert.ok(products.length > 0);
+
+              products.forEach((item) => {
+                assert.equal(item.name, "Bobsleigh");
+                assert.equal(item.price, undefined);
+                assert.deepEqual(item.department, {});
+              });
+
+              done();
+            }
+          );
+        });
+      });
+
       // GHSA-xp96-5gg4-rm9h, GHSA-47jr-3pqf-jj96: filtering or sorting by an
       // excluded field discloses it, one bit or one error message at a time
       describe("excluded fields in query options", () => {

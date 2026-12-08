@@ -197,6 +197,131 @@ describe("resourceFilter", () => {
     });
   });
 
+  // nested populate was returned unfiltered below its first level
+  describe("filterObject with nested populate", () => {
+    const db = setupDb();
+
+    db.initialize({
+      connect: false,
+    });
+
+    const filter = new Filter();
+
+    filter.add(db.models.Invoice, {
+      filteredKeys: { private: [], protected: [] },
+    });
+
+    filter.add(db.models.Customer, {
+      filteredKeys: { private: ["age"], protected: [] },
+    });
+
+    filter.add(db.models.Product, {
+      filteredKeys: { private: ["department.code"], protected: ["price"] },
+    });
+
+    const invoice = () => ({
+      amount: "42",
+      customer: {
+        name: "John",
+        age: 12,
+        returns: [
+          { name: "Squirt Gun", price: 4, department: { name: "Toys", code: 5 } },
+        ],
+        purchases: [
+          { item: { name: "Sled", price: 42 }, number: 1 },
+          { item: { name: "Skis", price: 99 }, number: 2 },
+        ],
+      },
+    });
+
+    const filtered = (populate, access = "public") =>
+      filter.filterObject(invoice(), {
+        access,
+        modelName: "Invoice",
+        populate: [populate],
+      });
+
+    it("removes keys in a nested populated document", () => {
+      assert.deepEqual(
+        filtered({ path: "customer", populate: { path: "returns" } }).customer
+          .returns,
+        [{ name: "Squirt Gun", department: { name: "Toys" } }]
+      );
+    });
+
+    it("takes nested populate as string, object or array", () => {
+      [
+        "returns purchases.item",
+        { path: "returns purchases.item" },
+        ["returns", { path: "purchases.item" }],
+      ].forEach((populate) => {
+        const { customer } = filtered({ path: "customer", populate });
+
+        assert.deepEqual(
+          customer,
+          {
+            name: "John",
+            returns: [{ name: "Squirt Gun", department: { name: "Toys" } }],
+            purchases: [
+              { item: { name: "Sled" }, number: 1 },
+              { item: { name: "Skis" }, number: 2 },
+            ],
+          },
+          JSON.stringify(populate)
+        );
+      });
+    });
+
+    it("honours access", () => {
+      assert.deepEqual(
+        filtered({ path: "customer", populate: "returns" }, "protected")
+          .customer.returns,
+        [{ name: "Squirt Gun", price: 4, department: { name: "Toys" } }]
+      );
+      assert.deepEqual(
+        filtered({ path: "customer", populate: "returns" }, "private"),
+        invoice()
+      );
+    });
+
+    it("honours an explicit model", () => {
+      const result = filter.filterObject(
+        { amount: "42", thing: { thing: { name: "Sled", price: 42 } } },
+        {
+          access: "public",
+          modelName: "Invoice",
+          populate: [
+            {
+              path: "thing",
+              populate: { path: "thing", model: "Product" },
+            },
+          ],
+        }
+      );
+
+      assert.deepEqual(result, {
+        amount: "42",
+        thing: { thing: { name: "Sled" } },
+      });
+    });
+
+    it("ignores values that are not populated", () => {
+      const result = filter.filterObject(
+        { amount: "42", customer: { name: "John", returns: ["abc", null] } },
+        {
+          access: "public",
+          modelName: "Invoice",
+          populate: [{ path: "customer", populate: "returns nope.nope" }],
+        }
+      );
+
+      assert.deepEqual(result, {
+        amount: "42",
+        customer: { name: "John", returns: ["abc", null] },
+      });
+    });
+  });
+
   describe("isPathExcluded", () => {
     const filter = new Filter();
     const modelName = "Customer";
