@@ -1,6 +1,11 @@
 import dotProp from "dot-prop";
 import mongoose from "mongoose";
 import { detective } from "./detective.js";
+import {
+  filterReferencesExcluded,
+  IsExcluded,
+  sortReferencesExcluded,
+} from "./excludedPaths.js";
 import { QueryOptions } from "./getQuerySchema.js";
 import { Access, ExcludedMap, FilteredKeys } from "./types";
 import { weedout } from "./weedout.js";
@@ -64,10 +69,13 @@ export class Filter {
    * would embed the excluded key) or a child of one (the value is part of the
    * excluded key). Array positions are ignored, `purchases.0.number` is the
    * same key as `purchases.number`.
+   *
+   * With `parents: false` a parent of an excluded key is not excluded, for
+   * callers that check what is read below the path on their own.
    */
   isPathExcluded(
     path: string,
-    options: { access: Access; modelName: string }
+    options: { access: Access; modelName: string; parents?: boolean }
   ) {
     const normalize = (value: string) =>
       value
@@ -83,9 +91,129 @@ export class Filter {
       return (
         normalizedPath === normalizedExcluded ||
         normalizedPath.startsWith(`${normalizedExcluded}.`) ||
-        normalizedExcluded.startsWith(`${normalizedPath}.`)
+        (options.parents !== false &&
+          normalizedExcluded.startsWith(`${normalizedPath}.`))
       );
     });
+  }
+
+  /**
+   * Gets the check for the excluded keys of a model, or of every known model
+   * when the model is not known (a populated path that does not resolve to a
+   * served model). Returns undefined when nothing is excluded.
+   */
+  private getExcludedCheck(options: {
+    access: Access;
+    modelName?: string | undefined;
+  }): IsExcluded | undefined {
+    const modelNames =
+      options.modelName && this.excludedMap.has(options.modelName)
+        ? [options.modelName]
+        : Array.from(this.excludedMap.keys());
+
+    const candidates = modelNames.filter(
+      (modelName) =>
+        this.getExcluded({ access: options.access, modelName }).length > 0
+    );
+
+    if (candidates.length === 0) {
+      return undefined;
+    }
+
+    return (path, { parents = true } = {}) =>
+      candidates.some((modelName) =>
+        this.isPathExcluded(path, {
+          access: options.access,
+          modelName,
+          parents,
+        })
+      );
+  }
+
+  /**
+   * Tells whether `populate` filters or sorts the populated documents by a
+   * key that is excluded in their model.
+   */
+  private isPopulateExcluded(
+    populate: unknown,
+    options: { access: Access; modelName?: string | undefined }
+  ): boolean {
+    if (Array.isArray(populate)) {
+      return populate.some((item) => this.isPopulateExcluded(item, options));
+    }
+
+    if (typeof populate !== "object" || populate === null) {
+      return false;
+    }
+
+    const item = populate as Record<string, unknown>;
+    const model =
+      options.modelName && this.excludedMap.get(options.modelName)?.model;
+
+    let modelName: string | undefined;
+
+    if (typeof item.model === "string") {
+      modelName = item.model;
+    } else if (model && typeof item.path === "string") {
+      try {
+        modelName = detective(model, item.path);
+      } catch {
+        modelName = undefined;
+      }
+    }
+
+    const isExcluded = this.getExcludedCheck({
+      access: options.access,
+      modelName,
+    });
+
+    if (isExcluded) {
+      if (filterReferencesExcluded(item.match, isExcluded)) {
+        return true;
+      }
+
+      if (
+        typeof item.options === "object" &&
+        item.options !== null &&
+        sortReferencesExcluded(
+          (item.options as Record<string, unknown>).sort,
+          isExcluded
+        )
+      ) {
+        return true;
+      }
+    }
+
+    return this.isPopulateExcluded(item.populate, {
+      access: options.access,
+      modelName,
+    });
+  }
+
+  /**
+   * Tells whether the query options filter or sort by an excluded key, which
+   * would disclose it: the client learns which documents match, or how they
+   * are ordered.
+   */
+  isQueryExcluded(
+    queryOptions: QueryOptions | undefined,
+    options: { access: Access; modelName: string }
+  ) {
+    if (!queryOptions) {
+      return false;
+    }
+
+    const isExcluded = this.getExcludedCheck(options);
+
+    if (
+      isExcluded &&
+      (filterReferencesExcluded(queryOptions.query, isExcluded) ||
+        sortReferencesExcluded(queryOptions.sort, isExcluded))
+    ) {
+      return true;
+    }
+
+    return this.isPopulateExcluded(queryOptions.populate, options);
   }
 
   /**
