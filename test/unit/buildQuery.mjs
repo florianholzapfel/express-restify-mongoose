@@ -88,6 +88,22 @@ describe("buildQuery", () => {
       });
     });
 
+    it("replaces a negative limit with the limit option", () => {
+      let options = {
+        limit: 1,
+      };
+
+      let queryOptions = {
+        limit: -5,
+      };
+
+      return getBuildQuery(options)(query, queryOptions).then((result) => {
+        sinon.assert.calledOnce(query.limit);
+        sinon.assert.calledWithExactly(query.limit, options.limit);
+        assert.equal(result, query);
+      });
+    });
+
     it("calls limit and returns a query object", () => {
       let options = {
         limit: 1,

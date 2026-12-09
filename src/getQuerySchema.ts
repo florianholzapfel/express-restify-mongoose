@@ -79,13 +79,17 @@ const SortSchema = z.preprocess((value) => {
   return value;
 }, z.union([z.string(), z.record(z.string(), z.enum(["asc", "desc", "ascending", "descending", "-1", "1"])), z.record(z.string(), z.number().min(-1).max(1))]));
 
+// Only whole numbers from zero up are accepted. The MongoDB driver reads a
+// negative limit as "one batch of that many documents", so `limit=-50` is not
+// greater than the `limit` option and still returns 50 documents. See
+// GHSA-c28p-xg8h-3g4w.
 const LimitSkipSchema = z.preprocess((value) => {
   if (typeof value !== "string") {
     return value;
   }
 
   return Number(value);
-}, z.number());
+}, z.number().int().min(0));
 
 // Query options mongoose applies to the populate query. Only ordering and
 // paging are accepted: mongoose calls the query method named after every other

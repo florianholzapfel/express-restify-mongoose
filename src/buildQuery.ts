@@ -24,7 +24,10 @@ export function getBuildQuery(
 
       if (
         options.limit &&
-        (!queryOptions.limit || queryOptions.limit > options.limit)
+        (!queryOptions.limit ||
+          queryOptions.limit > options.limit ||
+          // a negative limit returns that many documents in one batch
+          queryOptions.limit < 0)
       ) {
         queryOptions.limit = options.limit;
       }
