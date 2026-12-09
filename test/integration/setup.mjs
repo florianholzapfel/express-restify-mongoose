@@ -76,6 +76,24 @@ export default function () {
     job: { type: String },
   });
 
+  // access is declared in the schema, at every level
+  const OrderSchema = new Schema({
+    number: { type: String },
+    total: { type: Number, access: "protected" },
+    items: [
+      {
+        name: { type: String },
+        cost: { type: Number, access: "private" },
+        note: { type: String, access: "protected" },
+      },
+    ],
+    shipping: new Schema({
+      city: { type: String },
+      phone: { type: String, access: "private" },
+    }),
+    codes: [{ type: String, access: "private" }],
+  });
+
   const AccountSchema = new Schema({
     accountNumber: String,
     points: Number,
@@ -133,6 +151,10 @@ export default function () {
       mongoose.model("Account", AccountSchema);
     }
 
+    if (!mongoose.models.Order) {
+      mongoose.model("Order", OrderSchema);
+    }
+
     if (!mongoose.models.Hook) {
       mongoose.model("Hook", HooksSchema);
     }
@@ -154,6 +176,7 @@ export default function () {
       mongoose.models.Product.deleteMany().exec(),
       mongoose.models.RepeatCustomer.deleteMany().exec(),
       mongoose.models.Account.deleteMany().exec(),
+      mongoose.models.Order.deleteMany().exec(),
     ])
       .then(() => callback())
       .catch(callback);

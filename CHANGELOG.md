@@ -10,6 +10,9 @@
   - this covers a dotted key at any depth (`{"settings":{"plan.level":"…"}}`), a key below an excluded field, array positions (`items.0.cost`) and the positional operators of an update (`items.$.cost`, `items.$[].cost`).
   - it applies to `POST`, `PUT` and `PATCH`, with every combination of `findOneAndUpdate` and `updateDeep`. As before, the excluded keys are removed silently and the rest of the body is written.
   - positional operators are now ignored, as array positions already were, when `query`, `sort` and `distinct` are checked for excluded fields.
+- **security:** `access: "private"` and `access: "protected"` declared in a schema are now honoured inside subdocuments. Only the paths of the served schema itself were read, so the option was ignored on a field of a subdocument in an array (`items: [{ cost: { type: Number, access: "private" } }]`), on a field of a single subdocument schema, and on an array that carries it on the type of its elements (`codes: [{ type: String, access: "private" }]`). Such fields were returned, could be queried and could be written by any client — CWE-200, CWE-915.
+  - the paths are collected at any depth and treated like those listed in the `private` and `protected` options, which were not affected.
+  - **behaviour change:** applications that declare `access` on such a field will see it removed from responses, rejected in `query` and `sort` with `excluded_field_in_query`, and dropped from request bodies, for requests without the access to it.
 
 ### 9.0.16
 

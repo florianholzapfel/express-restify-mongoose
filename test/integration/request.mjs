@@ -1,7 +1,7 @@
 // Minimal stand-in for the deprecated `request` package, built on the global
 // fetch API. It covers only the subset the integration tests use:
 //   request(opts, cb), request.get/post/put/patch/del(opts, cb)
-//   opts: { method, url, qs, json, formData }
+//   opts: { method, url, qs, json, formData, headers }
 //   cb(err, res, body) with res.statusCode and res.headers (lower-cased)
 
 function appendQs(params, key, value) {
@@ -42,7 +42,7 @@ function buildUrl(url, qs) {
 
 async function send(opts) {
   const method = (opts.method || "GET").toUpperCase();
-  const headers = {};
+  const headers = { ...opts.headers };
   let body;
 
   if (opts.json) {

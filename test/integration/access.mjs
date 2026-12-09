@@ -2578,6 +2578,198 @@ export default function (createFn, setup, dismantle) {
       });
     });
 
+    describe("access declared in the schema of a subdocument", () => {
+      let app = createFn();
+      let server;
+      let order;
+
+      const seed = {
+        number: "1",
+        total: 10,
+        items: [{ name: "Anvil", cost: 4, note: "heavy" }],
+        shipping: { city: "Berlin", phone: "555" },
+        codes: ["x"],
+      };
+
+      const levels = { none: "public", user: "protected", admin: "private" };
+
+      before((done) => {
+        setup((err) => {
+          if (err) {
+            return done(err);
+          }
+
+          serve(app, db.models.Order, {
+            access: (req) => levels[req.headers["x-role"] || "none"],
+            restify: app.isRestify,
+          });
+
+          server = app.listen(testPort, done);
+        });
+      });
+
+      beforeEach((done) => {
+        db.reset((err) => {
+          if (err) {
+            return done(err);
+          }
+
+          db.models.Order.create(seed)
+            .then((created) => {
+              order = created;
+              done();
+            })
+            .catch(done);
+        });
+      });
+
+      after((done) => {
+        dismantle(app, server, done);
+      });
+
+      const get = (role, callback) =>
+        request.get(
+          {
+            url: `${testUrl}/api/v1/Order/${order._id}`,
+            headers: { "x-role": role },
+            json: true,
+          },
+          callback
+        );
+
+      it("GET /Order/:id 200 - public access", (done) => {
+        get("none", (err, res, body) => {
+          assert.ok(!err);
+          assert.equal(res.statusCode, 200);
+          assert.equal(body.number, "1");
+          assert.equal(body.total, undefined);
+          assert.equal(body.codes, undefined);
+          assert.equal(body.items[0].name, "Anvil");
+          assert.equal(body.items[0].cost, undefined);
+          assert.equal(body.items[0].note, undefined);
+          assert.equal(body.shipping.city, "Berlin");
+          assert.equal(body.shipping.phone, undefined);
+          done();
+        });
+      });
+
+      it("GET /Order/:id 200 - protected access", (done) => {
+        get("user", (err, res, body) => {
+          assert.ok(!err);
+          assert.equal(res.statusCode, 200);
+          assert.equal(body.total, 10);
+          assert.equal(body.codes, undefined);
+          assert.equal(body.items[0].cost, undefined);
+          assert.equal(body.items[0].note, "heavy");
+          assert.equal(body.shipping.phone, undefined);
+          done();
+        });
+      });
+
+      it("GET /Order/:id 200 - private access", (done) => {
+        get("admin", (err, res, body) => {
+          assert.ok(!err);
+          assert.equal(res.statusCode, 200);
+          assert.equal(body.total, 10);
+          assert.deepEqual(body.codes, ["x"]);
+          assert.equal(body.items[0].cost, 4);
+          assert.equal(body.items[0].note, "heavy");
+          assert.equal(body.shipping.phone, "555");
+          done();
+        });
+      });
+
+      [
+        { query: { "items.cost": 4 } },
+        { query: { "shipping.phone": "555" } },
+        { query: { items: { $elemMatch: { note: "heavy" } } } },
+        { sort: "items.cost" },
+      ].forEach((options) => {
+        it(`GET /Order?${JSON.stringify(options)} 400`, (done) => {
+          request.get(
+            {
+              url: `${testUrl}/api/v1/Order`,
+              qs: Object.fromEntries(
+                Object.entries(options).map(([key, value]) => [
+                  key,
+                  typeof value === "string" ? value : JSON.stringify(value),
+                ])
+              ),
+              json: true,
+            },
+            (err, res, body) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 400);
+              assert.equal(body.message, "excluded_field_in_query");
+              done();
+            }
+          );
+        });
+      });
+
+      [
+        { "items.0.cost": 99 },
+        { "items.$[].cost": 99 },
+        { "items.0.note": "light" },
+        { "shipping.phone": "999" },
+        { shipping: { phone: "999" } },
+        { "codes.0": "y" },
+        { total: 99 },
+      ].forEach((body) => {
+        it(`PATCH /Order/:id ${JSON.stringify(
+          body
+        )} 200 - does not write the excluded field`, (done) => {
+          request.patch(
+            {
+              url: `${testUrl}/api/v1/Order/${order._id}`,
+              json: { ...body, number: "2" },
+            },
+            (err, res) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 200);
+
+              db.models.Order.findById(order._id)
+                .lean()
+                .then((found) => {
+                  assert.equal(found.number, "2");
+                  assert.equal(found.total, 10);
+                  assert.deepEqual(found.codes, ["x"]);
+                  assert.equal(found.items[0].cost, 4);
+                  assert.equal(found.items[0].note, "heavy");
+                  assert.equal(found.shipping.city, "Berlin");
+                  assert.equal(found.shipping.phone, "555");
+                  done();
+                })
+                .catch(done);
+            }
+          );
+        });
+      });
+
+      it("PATCH /Order/:id 200 - protected access writes protected fields", (done) => {
+        request.patch(
+          {
+            url: `${testUrl}/api/v1/Order/${order._id}`,
+            headers: { "x-role": "user" },
+            json: { "items.0.note": "light", "items.0.cost": 99 },
+          },
+          (err, res) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 200);
+
+            db.models.Order.findById(order._id)
+              .lean()
+              .then((found) => {
+                assert.equal(found.items[0].note, "light");
+                assert.equal(found.items[0].cost, 4);
+                done();
+              })
+              .catch(done);
+          }
+        );
+      });
+    });
+
     describe("yields an error", () => {
       let app = createFn();
       let server;

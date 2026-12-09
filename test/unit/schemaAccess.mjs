@@ -1,0 +1,108 @@
+import assert from "assert";
+import { Schema } from "mongoose";
+import { getSchemaAccess } from "../../dist/schemaAccess.js";
+
+describe("getSchemaAccess", () => {
+  it("lists the paths of the schema", () => {
+    const schema = new Schema({
+      name: String,
+      ssn: { type: String, access: "private" },
+      card: { type: String, access: "protected" },
+      contact: {
+        city: String,
+        phone: { type: String, access: "Private" },
+      },
+    });
+
+    assert.deepEqual(getSchemaAccess(schema), {
+      private: ["ssn", "contact.phone"],
+      protected: ["card"],
+    });
+  });
+
+  it("lists the paths of subdocuments in an array", () => {
+    const schema = new Schema({
+      items: [
+        {
+          name: String,
+          cost: { type: Number, access: "private" },
+          note: { type: String, access: "protected" },
+        },
+      ],
+      lines: [new Schema({ price: { type: Number, access: "private" } })],
+    });
+
+    assert.deepEqual(getSchemaAccess(schema), {
+      private: ["items.cost", "lines.price"],
+      protected: ["items.note"],
+    });
+  });
+
+  it("lists the paths of a single subdocument", () => {
+    const schema = new Schema({
+      shipping: new Schema({
+        city: String,
+        phone: { type: String, access: "private" },
+      }),
+    });
+
+    assert.deepEqual(getSchemaAccess(schema), {
+      private: ["shipping.phone"],
+      protected: [],
+    });
+  });
+
+  it("lists the paths of subdocuments at any depth", () => {
+    const schema = new Schema({
+      orders: [
+        {
+          items: [{ cost: { type: Number, access: "private" } }],
+          shipping: new Schema({
+            phone: { type: String, access: "protected" },
+          }),
+        },
+      ],
+    });
+
+    assert.deepEqual(getSchemaAccess(schema), {
+      private: ["orders.items.cost"],
+      protected: ["orders.shipping.phone"],
+    });
+  });
+
+  it("lists arrays, by the array or by the type of its elements", () => {
+    const schema = new Schema({
+      codes: { type: [String], access: "private" },
+      tags: [{ type: String, access: "protected" }],
+      items: { type: [{ name: String }], access: "private" },
+    });
+
+    assert.deepEqual(getSchemaAccess(schema), {
+      private: ["codes", "items"],
+      protected: ["tags"],
+    });
+  });
+
+  it("ends on a schema that contains itself", () => {
+    const schema = new Schema({
+      name: String,
+      secret: { type: String, access: "private" },
+    });
+
+    schema.add({ children: [schema] });
+
+    assert.deepEqual(getSchemaAccess(schema), {
+      private: ["secret"],
+      protected: [],
+    });
+  });
+
+  it("ignores other values of access", () => {
+    const schema = new Schema({
+      name: { type: String, access: "public" },
+      age: { type: Number, access: 1 },
+    });
+
+    assert.deepEqual(getSchemaAccess(schema), { private: [], protected: [] });
+  });
+});
