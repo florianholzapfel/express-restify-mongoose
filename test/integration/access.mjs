@@ -817,6 +817,40 @@ export default function (createFn, setup, dismantle) {
         );
       });
 
+      // GHSA-5hhw-6f66-2w72: with protected access, a dotted key in the body
+      // wrote a private field
+      describe("excluded fields in a request body", () => {
+        ["PATCH", "PUT"].forEach((method) => {
+          it(`${method} /Customer/:id 200 - writes protected, not private fields in dotted form`, (done) => {
+            request(
+              {
+                method,
+                url: `${testUrl}/api/v1/Customer/${customer._id}`,
+                json: {
+                  "favorites.animal": "Jaguar",
+                  "favorites.color": "Jade",
+                  "purchases.0.number": 9,
+                },
+              },
+              (err, res) => {
+                assert.ok(!err);
+                assert.equal(res.statusCode, 200);
+
+                db.models.Customer.findById(customer._id)
+                  .lean()
+                  .then((found) => {
+                    assert.equal(found.favorites.animal, "Boar");
+                    assert.equal(found.favorites.color, "Jade");
+                    assert.equal(found.purchases[0].number, 2);
+                    done();
+                  })
+                  .catch(done);
+              }
+            );
+          });
+        });
+      });
+
       // GHSA-4qm6-pvqq-hc85: with protected access, a projection in the
       // populate options returned private fields
       describe("populate options", () => {
@@ -1909,6 +1943,127 @@ export default function (createFn, setup, dismantle) {
               assert.equal(customer.returns[0].name, "Bobsleigh");
               assert.equal(customer.returns[0].price, undefined);
               done();
+            }
+          );
+        });
+      });
+
+      // GHSA-5hhw-6f66-2w72: excluded fields were only removed from a body
+      // that spelled them as nested objects
+      describe("excluded fields in a request body", () => {
+        const bodies = [
+          { "favorites.animal": "Jaguar" },
+          { "favorites.color": "Jade" },
+          { "favorites.purchase.number": 9 },
+          { "favorites.purchase": { number: 9 } },
+          { favorites: { "purchase.number": 9 } },
+          { "purchases.0.number": 9 },
+          { "purchases.$[].number": 9 },
+          { "age.value": 99 },
+        ];
+
+        ["PATCH", "PUT"].forEach((method) => {
+          bodies.forEach((body) => {
+            it(`${method} /Customer/:id ${JSON.stringify(
+              body
+            )} 200 - does not write the excluded field`, (done) => {
+              request(
+                {
+                  method,
+                  url: `${testUrl}/api/v1/Customer/${customer._id}`,
+                  json: { ...body, address: "1 Main Street" },
+                },
+                (err, res) => {
+                  assert.ok(!err);
+                  assert.equal(res.statusCode, 200);
+
+                  db.models.Customer.findById(customer._id)
+                    .lean()
+                    .then((found) => {
+                      assert.equal(found.address, "1 Main Street");
+                      assert.equal(found.age, 12);
+                      assert.equal(found.comment, "Boo");
+                      assert.deepEqual(found.favorites, {
+                        animal: "Boar",
+                        color: "Black",
+                        purchase: {
+                          item: product._id,
+                          number: 1,
+                        },
+                      });
+                      assert.equal(found.purchases.length, 1);
+                      assert.equal(found.purchases[0].number, 2);
+                      done();
+                    })
+                    .catch(done);
+                }
+              );
+            });
+          });
+
+          it(`${method} /Customer/:id 200 - writes other fields in dotted form`, (done) => {
+            request(
+              {
+                method,
+                url: `${testUrl}/api/v1/Customer/${customer._id}`,
+                json: {
+                  "favorites.purchase.item": account._id,
+                  "purchases.0.item": account._id,
+                },
+              },
+              (err, res) => {
+                assert.ok(!err);
+                assert.equal(res.statusCode, 200);
+
+                db.models.Customer.findById(customer._id)
+                  .lean()
+                  .then((found) => {
+                    assert.deepEqual(found.favorites, {
+                      animal: "Boar",
+                      color: "Black",
+                      purchase: {
+                        item: account._id,
+                        number: 1,
+                      },
+                    });
+                    assert.deepEqual(found.purchases[0].item, account._id);
+                    assert.equal(found.purchases[0].number, 2);
+                    done();
+                  })
+                  .catch(done);
+              }
+            );
+          });
+        });
+
+        it("POST /Customer 201 - does not write excluded fields in dotted form", (done) => {
+          request.post(
+            {
+              url: `${testUrl}/api/v1/Customer`,
+              json: {
+                name: "Jane",
+                "favorites.animal": "Jaguar",
+                "favorites.color": "Jade",
+                "favorites.purchase.number": 9,
+                "favorites.purchase.item": product._id,
+              },
+            },
+            (err, res, body) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 201);
+
+              db.models.Customer.findById(body._id)
+                .lean()
+                .then((found) => {
+                  assert.equal(found.name, "Jane");
+                  assert.deepEqual(found.favorites, {
+                    purchase: {
+                      item: product._id,
+                    },
+                  });
+                  done();
+                })
+                .catch(done);
             }
           );
         });

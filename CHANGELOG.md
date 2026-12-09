@@ -6,6 +6,10 @@
   - a nested `populate` is now validated like the top-level one, so the same restriction applies at every level.
   - it applies to every route that takes `populate`, including create and update, where the request is refused before anything is written.
   - **behaviour change:** other keys in `populate.options` (`projection`, `select`, `lean`, …) now return `400`; use the `select` key of the populate object to pick fields. In a nested `populate`, unknown keys such as `model` are dropped and `strictPopulate` defaults to `false`, as they already were at the top level.
+- **security:** private and protected fields can no longer be written through a dotted key in the request body. Excluded fields were only removed from a body that spelled them as nested objects, so `PATCH /Model/:id` with `{"settings.tier":"enterprise"}` set the private field `settings.tier` while `{"settings":{"tier":"enterprise"}}` did not. Every key of the body is now judged by its full path, and a key that writes an excluded field is dropped — CWE-915. [GHSA-5hhw-6f66-2w72]
+  - this covers a dotted key at any depth (`{"settings":{"plan.level":"…"}}`), a key below an excluded field, array positions (`items.0.cost`) and the positional operators of an update (`items.$.cost`, `items.$[].cost`).
+  - it applies to `POST`, `PUT` and `PATCH`, with every combination of `findOneAndUpdate` and `updateDeep`. As before, the excluded keys are removed silently and the rest of the body is written.
+  - positional operators are now ignored, as array positions already were, when `query`, `sort` and `distinct` are checked for excluded fields.
 
 ### 9.0.16
 
