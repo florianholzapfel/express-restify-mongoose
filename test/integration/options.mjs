@@ -452,6 +452,31 @@ export default function (createFn, setup, dismantle) {
       );
     });
 
+    for (const [name, qs] of [
+      ["negative limit", { limit: -3 }],
+      ["fractional limit", { limit: 1.5 }],
+      ["negative skip", { skip: -1 }],
+      [
+        "negative limit in populate options",
+        { populate: JSON.stringify({ path: "favorites", options: { limit: -3 } }) },
+      ],
+    ]) {
+      it(`GET /Customer 400 - ${name}`, (done) => {
+        request.get(
+          {
+            url: `${testUrl}/api/v1/Customer`,
+            qs,
+            json: true,
+          },
+          (err, res) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 400);
+            done();
+          }
+        );
+      });
+    }
+
     it("GET /Customer/count 200 - ignore limit", (done) => {
       request.get(
         {

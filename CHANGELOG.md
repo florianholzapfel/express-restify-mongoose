@@ -1,5 +1,13 @@
 # Changelog
 
+### 9.0.18
+
+- **security:** `limit` and `skip` now have to be whole numbers from zero up. The `limit` option, which caps the number of documents a client can ask for, only replaced a client limit that was missing, zero or greater than the option. A negative limit is none of these and was passed on, and the MongoDB driver reads it as "one batch of that many documents": with `limit: 10`, `GET /Model?limit=-50` returned 50 documents, and a larger negative value up to 101, the default size of the first batch. Such requests are now rejected with `400` and the message `invalid_json_query` — CWE-770. [GHSA-c28p-xg8h-3g4w]
+  - this applies to `limit` and `skip` in the query string and in `populate.options`.
+  - the `limit` option also replaces a negative limit that reaches the query without having been validated, one set by a middleware for example.
+  - `limit=0` still means the `limit` option, or no limit when the option is not set.
+  - **behaviour change:** a negative or fractional `limit` or `skip` now returns `400`. Fractional values were passed on to MongoDB before.
+
 ### 9.0.17
 
 - **security:** `populate.options` now accepts only `sort`, `limit` and `skip`. Mongoose applies every other key of that object to the populate query, and `projection`, `select` and `populate` there changed what the populated documents contain without the resource filter seeing it: `populate={"path":"author","options":{"projection":{"name":"$password"}}}` returned a private field under a public name, `{"name":"$$ROOT"}` returned the whole stored document, and `options.populate` added a level of populated documents that was not filtered at all. Such requests are now rejected with `400` and the message `invalid_json_query` — CWE-200, CWE-863. [GHSA-4qm6-pvqq-hc85]
