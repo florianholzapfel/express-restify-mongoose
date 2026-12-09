@@ -1,5 +1,12 @@
 # Changelog
 
+### 9.0.17
+
+- **security:** `populate.options` now accepts only `sort`, `limit` and `skip`. Mongoose applies every other key of that object to the populate query, and `projection`, `select` and `populate` there changed what the populated documents contain without the resource filter seeing it: `populate={"path":"author","options":{"projection":{"name":"$password"}}}` returned a private field under a public name, `{"name":"$$ROOT"}` returned the whole stored document, and `options.populate` added a level of populated documents that was not filtered at all. Such requests are now rejected with `400` and the message `invalid_json_query` — CWE-200, CWE-863. [GHSA-4qm6-pvqq-hc85]
+  - a nested `populate` is now validated like the top-level one, so the same restriction applies at every level.
+  - it applies to every route that takes `populate`, including create and update, where the request is refused before anything is written.
+  - **behaviour change:** other keys in `populate.options` (`projection`, `select`, `lean`, …) now return `400`; use the `select` key of the populate object to pick fields. In a nested `populate`, unknown keys such as `model` are dropped and `strictPopulate` defaults to `false`, as they already were at the top level.
+
 ### 9.0.16
 
 - **security:** `query`, `sort`, `populate.match` and `populate.options.sort` may no longer reference a private or protected field the request has no access to. Such fields were removed from responses, but a client could still filter and sort by them and recover their values from which documents matched, for example with `GET /Model/count?query={"apiToken":{"$gte":"…"}}`. These requests are now rejected with `400` and the message `excluded_field_in_query` — CWE-200, CWE-203. [GHSA-xp96-5gg4-rm9h]

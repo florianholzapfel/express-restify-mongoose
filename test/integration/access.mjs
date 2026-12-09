@@ -1624,6 +1624,183 @@ export default function (createFn, setup, dismantle) {
         });
       });
 
+      // GHSA-4qm6-pvqq-hc85: mongoose applies `populate.options` to the
+      // populate query, where a projection renames an excluded field and a
+      // populate adds a level the filter does not know about
+      describe("populate options", () => {
+        const populateQs = (populate) => ({
+          populate: JSON.stringify(populate),
+        });
+
+        const rejected = [
+          { path: "customer", options: { projection: { name: "$age" } } },
+          { path: "customer", options: { projection: { name: "$$ROOT" } } },
+          { path: "customer", options: { projection: { name: 1 } } },
+          { path: "customer", options: { select: { name: "$comment" } } },
+          { path: "customer", options: { select: "name" } },
+          { path: "customer", options: { populate: "returns" } },
+          { path: "customer", options: { populate: { path: "returns" } } },
+          { path: "customer", options: { lean: true } },
+          {
+            path: "customer",
+            populate: {
+              path: "returns",
+              options: { projection: { name: "$price" } },
+            },
+          },
+          {
+            path: "customer",
+            populate: { path: "returns", options: { populate: "x" } },
+          },
+          [
+            { path: "products" },
+            { path: "customer", options: { projection: { name: "$age" } } },
+          ],
+        ];
+
+        rejected.forEach((populate) => {
+          it(`GET /Invoice?populate=${JSON.stringify(
+            populate
+          )} 400`, (done) => {
+            request.get(
+              {
+                url: `${testUrl}/api/v1/Invoice`,
+                qs: populateQs(populate),
+                json: true,
+              },
+              (err, res, body) => {
+                assert.ok(!err);
+                assert.equal(res.statusCode, 400);
+                assert.deepEqual(body, {
+                  name: "Error",
+                  message: "invalid_json_query",
+                });
+                done();
+              }
+            );
+          });
+        });
+
+        it("GET /Invoice/:id 400 - projection in populate options", (done) => {
+          request.get(
+            {
+              url: `${testUrl}/api/v1/Invoice/${invoice._id}`,
+              qs: populateQs({
+                path: "customer",
+                options: { projection: { name: "$age" } },
+              }),
+              json: true,
+            },
+            (err, res, body) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 400);
+              assert.equal(body.message, "invalid_json_query");
+              done();
+            }
+          );
+        });
+
+        it("POST /Invoice 400 - projection in populate options, creates nothing", (done) => {
+          request.post(
+            {
+              url: `${testUrl}/api/v1/Invoice`,
+              qs: populateQs({
+                path: "customer",
+                options: { projection: { name: "$age" } },
+              }),
+              json: {
+                customer: customer._id,
+              },
+            },
+            (err, res, body) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 400);
+              assert.equal(body.message, "invalid_json_query");
+
+              db.models.Invoice.countDocuments()
+                .then((count) => {
+                  // the two invoices of the fixture
+                  assert.equal(count, 2);
+                  done();
+                })
+                .catch(done);
+            }
+          );
+        });
+
+        it("PATCH /Invoice/:id 400 - projection in populate options", (done) => {
+          request.patch(
+            {
+              url: `${testUrl}/api/v1/Invoice/${invoice._id}`,
+              qs: populateQs({
+                path: "customer",
+                options: { projection: { name: "$age" } },
+              }),
+              json: {
+                products: [product._id],
+              },
+            },
+            (err, res, body) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 400);
+              assert.equal(body.message, "invalid_json_query");
+              done();
+            }
+          );
+        });
+
+        it("GET /Invoice 400 - nested populate sorted by an excluded field", (done) => {
+          request.get(
+            {
+              url: `${testUrl}/api/v1/Invoice`,
+              qs: populateQs({
+                path: "customer",
+                populate: { path: "returns", options: { sort: "-price" } },
+              }),
+              json: true,
+            },
+            (err, res, body) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 400);
+              assert.equal(body.message, "excluded_field_in_query");
+              done();
+            }
+          );
+        });
+
+        it("GET /Invoice 200 - may sort and page the populated documents", (done) => {
+          request.get(
+            {
+              url: `${testUrl}/api/v1/Invoice`,
+              qs: populateQs({
+                path: "customer",
+                options: { sort: { name: -1 }, limit: 1, skip: 0 },
+                populate: {
+                  path: "returns",
+                  options: { sort: "name", limit: 1 },
+                },
+              }),
+              json: true,
+            },
+            (err, res, body) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 200);
+
+              const { customer } = body.find(
+                (item) => item.customer && item.customer.name === "Bob"
+              );
+
+              assert.equal(customer.age, undefined);
+              assert.equal(customer.comment, undefined);
+              assert.equal(customer.returns.length, 1);
+              assert.equal(customer.returns[0].name, "Bobsleigh");
+              assert.equal(customer.returns[0].price, undefined);
+              done();
+            }
+          );
+        });
+      });
+
       it("GET /Customer?distinct=age 200", (done) => {
         request.get(
           {
