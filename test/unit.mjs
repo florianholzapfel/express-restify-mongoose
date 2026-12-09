@@ -9,4 +9,5 @@ import "./unit/middleware/prepareOutput.mjs";
 import "./unit/middleware/prepareQuery.mjs";
 import "./unit/moredots.mjs";
 import "./unit/resourceFilter.mjs";
+import "./unit/schemaAccess.mjs";
 import "./unit/weedout.mjs";

@@ -33,6 +33,7 @@ export default function () {
           },
         ],
         returns: [{ type: Schema.Types.ObjectId, ref: "Product" }],
+        referredBy: { type: Schema.Types.ObjectId, ref: "Customer" },
         creditCard: { type: String, access: "protected" },
         ssn: { type: String, access: "private" },
         coordinates: { type: [Number], index: "2dsphere" },
@@ -73,6 +74,30 @@ export default function () {
     visits: { type: Number },
     status: { type: String },
     job: { type: String },
+  });
+
+  // access is declared in the schema, at every level
+  const OrderSchema = new Schema({
+    number: { type: String },
+    total: { type: Number, access: "protected" },
+    items: [
+      {
+        name: { type: String },
+        cost: { type: Number, access: "private" },
+        note: { type: String, access: "protected" },
+      },
+    ],
+    shipping: new Schema({
+      city: { type: String },
+      phone: { type: String, access: "private" },
+      parcels: [
+        {
+          label: { type: String },
+          code: { type: String, access: "private" },
+        },
+      ],
+    }),
+    codes: [{ type: String, access: "private" }],
   });
 
   const AccountSchema = new Schema({
@@ -132,6 +157,10 @@ export default function () {
       mongoose.model("Account", AccountSchema);
     }
 
+    if (!mongoose.models.Order) {
+      mongoose.model("Order", OrderSchema);
+    }
+
     if (!mongoose.models.Hook) {
       mongoose.model("Hook", HooksSchema);
     }
@@ -153,6 +182,7 @@ export default function () {
       mongoose.models.Product.deleteMany().exec(),
       mongoose.models.RepeatCustomer.deleteMany().exec(),
       mongoose.models.Account.deleteMany().exec(),
+      mongoose.models.Order.deleteMany().exec(),
     ])
       .then(() => callback())
       .catch(callback);

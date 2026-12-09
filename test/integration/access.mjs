@@ -817,6 +817,95 @@ export default function (createFn, setup, dismantle) {
         );
       });
 
+      // GHSA-5hhw-6f66-2w72: with protected access, a dotted key in the body
+      // wrote a private field
+      describe("excluded fields in a request body", () => {
+        ["PATCH", "PUT"].forEach((method) => {
+          it(`${method} /Customer/:id 200 - writes protected, not private fields in dotted form`, (done) => {
+            request(
+              {
+                method,
+                url: `${testUrl}/api/v1/Customer/${customer._id}`,
+                json: {
+                  "favorites.animal": "Jaguar",
+                  "favorites.color": "Jade",
+                  "purchases.0.number": 9,
+                },
+              },
+              (err, res) => {
+                assert.ok(!err);
+                assert.equal(res.statusCode, 200);
+
+                db.models.Customer.findById(customer._id)
+                  .lean()
+                  .then((found) => {
+                    assert.equal(found.favorites.animal, "Boar");
+                    assert.equal(found.favorites.color, "Jade");
+                    assert.equal(found.purchases[0].number, 2);
+                    done();
+                  })
+                  .catch(done);
+              }
+            );
+          });
+        });
+      });
+
+      // GHSA-4qm6-pvqq-hc85: with protected access, a projection in the
+      // populate options returned private fields
+      describe("populate options", () => {
+        it("GET /Invoice 400 - projection of a private field in populate options", (done) => {
+          request.get(
+            {
+              url: `${testUrl}/api/v1/Invoice`,
+              qs: {
+                populate: JSON.stringify({
+                  path: "customer",
+                  options: { projection: { name: "$age" } },
+                }),
+              },
+              json: true,
+            },
+            (err, res, body) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 400);
+              assert.deepEqual(body, {
+                name: "Error",
+                message: "invalid_json_query",
+              });
+              done();
+            }
+          );
+        });
+
+        it("GET /Invoice 200 - populate keeps protected and removes private fields", (done) => {
+          request.get(
+            {
+              url: `${testUrl}/api/v1/Invoice`,
+              qs: {
+                populate: JSON.stringify({
+                  path: "customer",
+                  options: { sort: "name", limit: 1 },
+                }),
+              },
+              json: true,
+            },
+            (err, res, body) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 200);
+
+              const { customer } = body.find(
+                (item) => item.customer && item.customer.name === "Bob"
+              );
+
+              assert.equal(customer.comment, "Boo");
+              assert.equal(customer.age, undefined);
+              done();
+            }
+          );
+        });
+      });
+
       it("GET /Customer?distinct=age 200", (done) => {
         request.get(
           {
@@ -1624,6 +1713,362 @@ export default function (createFn, setup, dismantle) {
         });
       });
 
+      // GHSA-4qm6-pvqq-hc85: mongoose applies `populate.options` to the
+      // populate query, where a projection renames an excluded field and a
+      // populate adds a level the filter does not know about
+      describe("populate options", () => {
+        const populateQs = (populate) => ({
+          populate: JSON.stringify(populate),
+        });
+
+        const rejected = [
+          { path: "customer", options: { projection: { name: "$age" } } },
+          { path: "customer", options: { projection: { name: "$$ROOT" } } },
+          { path: "customer", options: { projection: { name: 1 } } },
+          { path: "customer", options: { select: { name: "$comment" } } },
+          { path: "customer", options: { select: "name" } },
+          { path: "customer", options: { populate: "returns" } },
+          { path: "customer", options: { populate: { path: "returns" } } },
+          { path: "customer", options: { lean: true } },
+          {
+            path: "customer",
+            populate: {
+              path: "returns",
+              options: { projection: { name: "$price" } },
+            },
+          },
+          {
+            path: "customer",
+            populate: { path: "returns", options: { populate: "x" } },
+          },
+          [
+            { path: "products" },
+            { path: "customer", options: { projection: { name: "$age" } } },
+          ],
+        ];
+
+        rejected.forEach((populate) => {
+          it(`GET /Invoice?populate=${JSON.stringify(
+            populate
+          )} 400`, (done) => {
+            request.get(
+              {
+                url: `${testUrl}/api/v1/Invoice`,
+                qs: populateQs(populate),
+                json: true,
+              },
+              (err, res, body) => {
+                assert.ok(!err);
+                assert.equal(res.statusCode, 400);
+                assert.deepEqual(body, {
+                  name: "Error",
+                  message: "invalid_json_query",
+                });
+                done();
+              }
+            );
+          });
+        });
+
+        it("GET /Invoice/:id 400 - projection in populate options", (done) => {
+          request.get(
+            {
+              url: `${testUrl}/api/v1/Invoice/${invoice._id}`,
+              qs: populateQs({
+                path: "customer",
+                options: { projection: { name: "$age" } },
+              }),
+              json: true,
+            },
+            (err, res, body) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 400);
+              assert.equal(body.message, "invalid_json_query");
+              done();
+            }
+          );
+        });
+
+        it("POST /Invoice 400 - projection in populate options, creates nothing", (done) => {
+          request.post(
+            {
+              url: `${testUrl}/api/v1/Invoice`,
+              qs: populateQs({
+                path: "customer",
+                options: { projection: { name: "$age" } },
+              }),
+              json: {
+                customer: customer._id,
+              },
+            },
+            (err, res, body) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 400);
+              assert.equal(body.message, "invalid_json_query");
+
+              db.models.Invoice.countDocuments()
+                .then((count) => {
+                  // the two invoices of the fixture
+                  assert.equal(count, 2);
+                  done();
+                })
+                .catch(done);
+            }
+          );
+        });
+
+        it("PATCH /Invoice/:id 400 - projection in populate options", (done) => {
+          request.patch(
+            {
+              url: `${testUrl}/api/v1/Invoice/${invoice._id}`,
+              qs: populateQs({
+                path: "customer",
+                options: { projection: { name: "$age" } },
+              }),
+              json: {
+                products: [product._id],
+              },
+            },
+            (err, res, body) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 400);
+              assert.equal(body.message, "invalid_json_query");
+              done();
+            }
+          );
+        });
+
+        describe("self-reference", () => {
+          beforeEach(() =>
+            db.models.Customer.create({
+              name: "Jane",
+              age: 34,
+              comment: "Jay",
+              referredBy: customer._id,
+            })
+          );
+
+          it("GET /Customer 400 - projection in populate options", (done) => {
+            request.get(
+              {
+                url: `${testUrl}/api/v1/Customer`,
+                qs: populateQs({
+                  path: "referredBy",
+                  options: {
+                    projection: { name: "$age", address: "$comment" },
+                  },
+                }),
+                json: true,
+              },
+              (err, res, body) => {
+                assert.ok(!err);
+                assert.equal(res.statusCode, 400);
+                assert.deepEqual(body, {
+                  name: "Error",
+                  message: "invalid_json_query",
+                });
+                done();
+              }
+            );
+          });
+
+          it("GET /Customer 200 - filters the populated document", (done) => {
+            request.get(
+              {
+                url: `${testUrl}/api/v1/Customer`,
+                qs: populateQs({ path: "referredBy" }),
+                json: true,
+              },
+              (err, res, body) => {
+                assert.ok(!err);
+                assert.equal(res.statusCode, 200);
+
+                const { referredBy } = body.find(
+                  (item) => item.name === "Jane"
+                );
+
+                assert.equal(referredBy.name, "Bob");
+                assert.equal(referredBy.age, undefined);
+                assert.equal(referredBy.comment, undefined);
+                done();
+              }
+            );
+          });
+        });
+
+        it("GET /Invoice 400 - nested populate sorted by an excluded field", (done) => {
+          request.get(
+            {
+              url: `${testUrl}/api/v1/Invoice`,
+              qs: populateQs({
+                path: "customer",
+                populate: { path: "returns", options: { sort: "-price" } },
+              }),
+              json: true,
+            },
+            (err, res, body) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 400);
+              assert.equal(body.message, "excluded_field_in_query");
+              done();
+            }
+          );
+        });
+
+        it("GET /Invoice 200 - may sort and page the populated documents", (done) => {
+          request.get(
+            {
+              url: `${testUrl}/api/v1/Invoice`,
+              qs: populateQs({
+                path: "customer",
+                options: { sort: { name: -1 }, limit: 1, skip: 0 },
+                populate: {
+                  path: "returns",
+                  options: { sort: "name", limit: 1 },
+                },
+              }),
+              json: true,
+            },
+            (err, res, body) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 200);
+
+              const { customer } = body.find(
+                (item) => item.customer && item.customer.name === "Bob"
+              );
+
+              assert.equal(customer.age, undefined);
+              assert.equal(customer.comment, undefined);
+              assert.equal(customer.returns.length, 1);
+              assert.equal(customer.returns[0].name, "Bobsleigh");
+              assert.equal(customer.returns[0].price, undefined);
+              done();
+            }
+          );
+        });
+      });
+
+      // GHSA-5hhw-6f66-2w72: excluded fields were only removed from a body
+      // that spelled them as nested objects
+      describe("excluded fields in a request body", () => {
+        const bodies = [
+          { "favorites.animal": "Jaguar" },
+          { "favorites.color": "Jade" },
+          { "favorites.purchase.number": 9 },
+          { "favorites.purchase": { number: 9 } },
+          { favorites: { "purchase.number": 9 } },
+          { "purchases.0.number": 9 },
+          { "purchases.$[].number": 9 },
+          { "age.value": 99 },
+        ];
+
+        ["PATCH", "PUT"].forEach((method) => {
+          bodies.forEach((body) => {
+            it(`${method} /Customer/:id ${JSON.stringify(
+              body
+            )} 200 - does not write the excluded field`, (done) => {
+              request(
+                {
+                  method,
+                  url: `${testUrl}/api/v1/Customer/${customer._id}`,
+                  json: { ...body, address: "1 Main Street" },
+                },
+                (err, res) => {
+                  assert.ok(!err);
+                  assert.equal(res.statusCode, 200);
+
+                  db.models.Customer.findById(customer._id)
+                    .lean()
+                    .then((found) => {
+                      assert.equal(found.address, "1 Main Street");
+                      assert.equal(found.age, 12);
+                      assert.equal(found.comment, "Boo");
+                      assert.deepEqual(found.favorites, {
+                        animal: "Boar",
+                        color: "Black",
+                        purchase: {
+                          item: product._id,
+                          number: 1,
+                        },
+                      });
+                      assert.equal(found.purchases.length, 1);
+                      assert.equal(found.purchases[0].number, 2);
+                      done();
+                    })
+                    .catch(done);
+                }
+              );
+            });
+          });
+
+          it(`${method} /Customer/:id 200 - writes other fields in dotted form`, (done) => {
+            request(
+              {
+                method,
+                url: `${testUrl}/api/v1/Customer/${customer._id}`,
+                json: {
+                  "favorites.purchase.item": account._id,
+                  "purchases.0.item": account._id,
+                },
+              },
+              (err, res) => {
+                assert.ok(!err);
+                assert.equal(res.statusCode, 200);
+
+                db.models.Customer.findById(customer._id)
+                  .lean()
+                  .then((found) => {
+                    assert.deepEqual(found.favorites, {
+                      animal: "Boar",
+                      color: "Black",
+                      purchase: {
+                        item: account._id,
+                        number: 1,
+                      },
+                    });
+                    assert.deepEqual(found.purchases[0].item, account._id);
+                    assert.equal(found.purchases[0].number, 2);
+                    done();
+                  })
+                  .catch(done);
+              }
+            );
+          });
+        });
+
+        it("POST /Customer 201 - does not write excluded fields in dotted form", (done) => {
+          request.post(
+            {
+              url: `${testUrl}/api/v1/Customer`,
+              json: {
+                name: "Jane",
+                "favorites.animal": "Jaguar",
+                "favorites.color": "Jade",
+                "favorites.purchase.number": 9,
+                "favorites.purchase.item": product._id,
+              },
+            },
+            (err, res, body) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 201);
+
+              db.models.Customer.findById(body._id)
+                .lean()
+                .then((found) => {
+                  assert.equal(found.name, "Jane");
+                  assert.deepEqual(found.favorites, {
+                    purchase: {
+                      item: product._id,
+                    },
+                  });
+                  done();
+                })
+                .catch(done);
+            }
+          );
+        });
+      });
+
       it("GET /Customer?distinct=age 200", (done) => {
         request.get(
           {
@@ -2128,6 +2573,238 @@ export default function (createFn, setup, dismantle) {
             assert.equal(body.customer.status, undefined);
             assert.equal(body.customer.job, undefined);
             done();
+          }
+        );
+      });
+    });
+
+    describe("access declared in the schema of a subdocument", () => {
+      let app = createFn();
+      let server;
+      let order;
+
+      const seed = {
+        number: "1",
+        total: 10,
+        items: [{ name: "Anvil", cost: 4, note: "heavy" }],
+        shipping: {
+          city: "Berlin",
+          phone: "555",
+          parcels: [{ label: "A", code: "s3cret" }],
+        },
+        codes: ["x"],
+      };
+
+      const levels = { none: "public", user: "protected", admin: "private" };
+
+      before((done) => {
+        setup((err) => {
+          if (err) {
+            return done(err);
+          }
+
+          serve(app, db.models.Order, {
+            access: (req) => levels[req.headers["x-role"] || "none"],
+            restify: app.isRestify,
+          });
+
+          server = app.listen(testPort, done);
+        });
+      });
+
+      beforeEach((done) => {
+        db.reset((err) => {
+          if (err) {
+            return done(err);
+          }
+
+          db.models.Order.create(seed)
+            .then((created) => {
+              order = created;
+              done();
+            })
+            .catch(done);
+        });
+      });
+
+      after((done) => {
+        dismantle(app, server, done);
+      });
+
+      const get = (role, callback) =>
+        request.get(
+          {
+            url: `${testUrl}/api/v1/Order/${order._id}`,
+            headers: { "x-role": role },
+            json: true,
+          },
+          callback
+        );
+
+      it("GET /Order/:id 200 - public access", (done) => {
+        get("none", (err, res, body) => {
+          assert.ok(!err);
+          assert.equal(res.statusCode, 200);
+          assert.equal(body.number, "1");
+          assert.equal(body.total, undefined);
+          assert.equal(body.codes, undefined);
+          assert.equal(body.items[0].name, "Anvil");
+          assert.equal(body.items[0].cost, undefined);
+          assert.equal(body.items[0].note, undefined);
+          assert.equal(body.shipping.city, "Berlin");
+          assert.equal(body.shipping.phone, undefined);
+          done();
+        });
+      });
+
+      it("GET /Order/:id 200 - protected access", (done) => {
+        get("user", (err, res, body) => {
+          assert.ok(!err);
+          assert.equal(res.statusCode, 200);
+          assert.equal(body.total, 10);
+          assert.equal(body.codes, undefined);
+          assert.equal(body.items[0].cost, undefined);
+          assert.equal(body.items[0].note, "heavy");
+          assert.equal(body.shipping.phone, undefined);
+          done();
+        });
+      });
+
+      it("GET /Order/:id 200 - private access", (done) => {
+        get("admin", (err, res, body) => {
+          assert.ok(!err);
+          assert.equal(res.statusCode, 200);
+          assert.equal(body.total, 10);
+          assert.deepEqual(body.codes, ["x"]);
+          assert.equal(body.items[0].cost, 4);
+          assert.equal(body.items[0].note, "heavy");
+          assert.equal(body.shipping.phone, "555");
+          done();
+        });
+      });
+
+      // an array below the first key of an excluded path was not looked into
+      it("GET /Order/:id 200 - excludes a field in an array of a subdocument", (done) => {
+        get("none", (err, res, body) => {
+          assert.ok(!err);
+          assert.equal(res.statusCode, 200);
+          assert.deepEqual(
+            body.shipping.parcels.map(({ label, code }) => ({ label, code })),
+            [{ label: "A", code: undefined }]
+          );
+
+          get("admin", (err, res, body) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 200);
+            assert.equal(body.shipping.parcels[0].code, "s3cret");
+            done();
+          });
+        });
+      });
+
+      it("GET /Order 200 - excludes a field in an array of a subdocument", (done) => {
+        request.get(
+          {
+            url: `${testUrl}/api/v1/Order`,
+            json: true,
+          },
+          (err, res, body) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 200);
+            assert.equal(body.length, 1);
+            assert.equal(body[0].shipping.parcels[0].label, "A");
+            assert.equal(body[0].shipping.parcels[0].code, undefined);
+            done();
+          }
+        );
+      });
+
+      [
+        { query: { "items.cost": 4 } },
+        { query: { "shipping.phone": "555" } },
+        { query: { items: { $elemMatch: { note: "heavy" } } } },
+        { sort: "items.cost" },
+      ].forEach((options) => {
+        it(`GET /Order?${JSON.stringify(options)} 400`, (done) => {
+          request.get(
+            {
+              url: `${testUrl}/api/v1/Order`,
+              qs: Object.fromEntries(
+                Object.entries(options).map(([key, value]) => [
+                  key,
+                  typeof value === "string" ? value : JSON.stringify(value),
+                ])
+              ),
+              json: true,
+            },
+            (err, res, body) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 400);
+              assert.equal(body.message, "excluded_field_in_query");
+              done();
+            }
+          );
+        });
+      });
+
+      [
+        { "items.0.cost": 99 },
+        { "items.$[].cost": 99 },
+        { "items.0.note": "light" },
+        { "shipping.phone": "999" },
+        { shipping: { phone: "999" } },
+        { "codes.0": "y" },
+        { total: 99 },
+      ].forEach((body) => {
+        it(`PATCH /Order/:id ${JSON.stringify(
+          body
+        )} 200 - does not write the excluded field`, (done) => {
+          request.patch(
+            {
+              url: `${testUrl}/api/v1/Order/${order._id}`,
+              json: { ...body, number: "2" },
+            },
+            (err, res) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 200);
+
+              db.models.Order.findById(order._id)
+                .lean()
+                .then((found) => {
+                  assert.equal(found.number, "2");
+                  assert.equal(found.total, 10);
+                  assert.deepEqual(found.codes, ["x"]);
+                  assert.equal(found.items[0].cost, 4);
+                  assert.equal(found.items[0].note, "heavy");
+                  assert.equal(found.shipping.city, "Berlin");
+                  assert.equal(found.shipping.phone, "555");
+                  done();
+                })
+                .catch(done);
+            }
+          );
+        });
+      });
+
+      it("PATCH /Order/:id 200 - protected access writes protected fields", (done) => {
+        request.patch(
+          {
+            url: `${testUrl}/api/v1/Order/${order._id}`,
+            headers: { "x-role": "user" },
+            json: { "items.0.note": "light", "items.0.cost": 99 },
+          },
+          (err, res) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 200);
+
+            db.models.Order.findById(order._id)
+              .lean()
+              .then((found) => {
+                assert.equal(found.items[0].note, "light");
+                assert.equal(found.items[0].cost, 4);
+                done();
+              })
+              .catch(done);
           }
         );
       });

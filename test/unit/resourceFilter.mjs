@@ -359,6 +359,13 @@ describe("resourceFilter", () => {
       assert.equal(isExcluded("purchases.0"), true);
     });
 
+    it("ignores the positional operators of an update", () => {
+      assert.equal(isExcluded("purchases.$.number"), true);
+      assert.equal(isExcluded("purchases.$[].number"), true);
+      assert.equal(isExcluded("purchases.$[item].number"), true);
+      assert.equal(isExcluded("purchases.$[].item"), false);
+    });
+
     it("does not exclude siblings or paths sharing a prefix", () => {
       assert.equal(isExcluded("contact.name"), false);
       assert.equal(isExcluded("contacts"), false);
@@ -378,6 +385,121 @@ describe("resourceFilter", () => {
         filter.isPathExcluded("ssn", { access: "public", modelName: "Nope" }),
         false
       );
+    });
+  });
+
+  // GHSA-5hhw-6f66-2w72: a request body can spell the path to a key in more
+  // than one way, all of them write the same key
+  describe("filterBody", () => {
+    const filter = new Filter();
+    const modelName = "Customer";
+
+    filter.add(
+      { modelName },
+      {
+        filteredKeys: {
+          private: ["ssn", "contact.phone", "purchases.number"],
+          protected: ["secrets", "contact.email"],
+        },
+      }
+    );
+
+    const filterBody = (body, access = "public") =>
+      filter.filterBody(body, { access, modelName });
+
+    it("removes excluded keys in nested form", () => {
+      assert.deepEqual(
+        filterBody({
+          name: "Bob",
+          ssn: "1",
+          contact: { phone: "2", email: "3", city: "4" },
+          purchases: [{ item: "5", number: 6 }],
+        }),
+        {
+          name: "Bob",
+          contact: { city: "4" },
+          purchases: [{ item: "5" }],
+        }
+      );
+    });
+
+    it("removes excluded keys in dotted form", () => {
+      assert.deepEqual(
+        filterBody({
+          name: "Bob",
+          "contact.phone": "2",
+          "contact.email": "3",
+          "contact.city": "4",
+        }),
+        { name: "Bob", "contact.city": "4" }
+      );
+    });
+
+    it("removes a dotted key below an excluded key", () => {
+      assert.deepEqual(
+        filterBody({ "secrets.token": "1", "contact.phone.mobile": "2" }),
+        {}
+      );
+    });
+
+    it("removes excluded keys in mixed form", () => {
+      assert.deepEqual(
+        filterBody({
+          contact: { "phone.mobile": "2", city: "4" },
+          "purchases.0": { item: "5", number: 6 },
+        }),
+        { contact: { city: "4" }, "purchases.0": { item: "5" } }
+      );
+    });
+
+    it("removes excluded keys addressed through an array", () => {
+      assert.deepEqual(
+        filterBody({
+          "purchases.0.number": 6,
+          "purchases.$.number": 6,
+          "purchases.$[].number": 6,
+          "purchases.$[item].number": 6,
+          "purchases.0.item": "5",
+          purchases: [{ "number.value": 6, item: "5" }],
+        }),
+        { "purchases.0.item": "5", purchases: [{ item: "5" }] }
+      );
+    });
+
+    it("keeps keys that share a prefix with an excluded key", () => {
+      const body = {
+        ssnHint: "1",
+        "contact.phones": "2",
+        contacts: { phone: "3" },
+      };
+
+      assert.deepEqual(filterBody({ ...body }), body);
+    });
+
+    it("filters every body of an array", () => {
+      assert.deepEqual(
+        filterBody([{ name: "Bob", "contact.phone": "2" }, { ssn: "1" }]),
+        [{ name: "Bob" }, {}]
+      );
+    });
+
+    it("honours access", () => {
+      const body = () => ({ "contact.phone": "2", "contact.email": "3" });
+
+      assert.deepEqual(filterBody(body(), "protected"), {
+        "contact.email": "3",
+      });
+      assert.deepEqual(filterBody(body(), "private"), body());
+    });
+
+    it("keeps values that are not plain objects", () => {
+      const date = new Date();
+
+      assert.deepEqual(filterBody({ since: date, tags: ["a"], none: null }), {
+        since: date,
+        tags: ["a"],
+        none: null,
+      });
     });
   });
 

@@ -10,6 +10,7 @@ import { getPrepareOutputHandler } from "./middleware/prepareOutput.js";
 import { getPrepareQueryHandler } from "./middleware/prepareQuery.js";
 import { operations } from "./operations.js";
 import { Filter } from "./resource_filter.js";
+import { getSchemaAccess } from "./schemaAccess.js";
 import { Options } from "./types";
 
 const defaultOptions: Omit<Options, "contextFilter" | "outputFn" | "onError"> =
@@ -60,18 +61,10 @@ export function serve(
     ...options,
   };
 
-  model.schema.eachPath((name, path) => {
-    if (path.options.access) {
-      switch (path.options.access.toLowerCase()) {
-        case "private":
-          serveOptions.private.push(name);
-          break;
-        case "protected":
-          serveOptions.protected.push(name);
-          break;
-      }
-    }
-  });
+  const schemaAccess = getSchemaAccess(model.schema);
+
+  serveOptions.private.push(...schemaAccess.private);
+  serveOptions.protected.push(...schemaAccess.protected);
 
   filter.add(model, {
     filteredKeys: {

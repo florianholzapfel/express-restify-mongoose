@@ -269,7 +269,7 @@ export function operations(
       return errorHandler(new Error('Model is undefined.'), req, res, next);
     }
 
-    req.body = filter.filterObject(req.body || {}, {
+    req.body = filter.filterBody(req.body || {}, {
       access: req.access,
       modelName: model.modelName,
       // @ts-expect-error this is fine 🐶🔥
@@ -305,7 +305,7 @@ export function operations(
       return errorHandler(new Error('Model is undefined.'), req, res, next);
     }
 
-    req.body = filter.filterObject(req.body || {}, {
+    req.body = filter.filterBody(req.body || {}, {
       access: req.access,
       modelName: model.modelName,
       // @ts-expect-error this is fine 🐶🔥

@@ -7,6 +7,7 @@ import {
 } from "./excludedPaths.js";
 import { QueryOptions } from "./getQuerySchema.js";
 import { Access, ExcludedMap, FilteredKeys } from "./types";
+import isPlainObject from "lodash.isplainobject";
 import { weedout } from "./weedout.js";
 
 type PopulatedPath = {
@@ -122,7 +123,8 @@ export class Filter {
    * A path is excluded when it is an excluded key, a parent of one (the value
    * would embed the excluded key) or a child of one (the value is part of the
    * excluded key). Array positions are ignored, `purchases.0.number` is the
-   * same key as `purchases.number`.
+   * same key as `purchases.number`, and so are the positional operators of an
+   * update (`purchases.$.number`, `purchases.$[].number`).
    *
    * With `parents: false` a parent of an excluded key is not excluded, for
    * callers that check what is read below the path on their own.
@@ -134,7 +136,7 @@ export class Filter {
     const normalize = (value: string) =>
       value
         .split(".")
-        .filter((key) => !/^\d+$/.test(key))
+        .filter((key) => !/^(\d+|\$(\[.*\])?)$/.test(key))
         .join(".");
 
     const normalizedPath = normalize(path);
@@ -352,6 +354,69 @@ export class Filter {
         });
       }
     }
+  }
+
+  /**
+   * Removes the keys of a request body that write an excluded key, whatever
+   * way the body spells the path: mongoose and MongoDB take `{ a: { b: 1 } }`,
+   * `{ "a.b": 1 }` and `{ a: { "b.c": 1 } }` alike, and reach into arrays
+   * with `items.0.cost` or `items.$[].cost`. Every key is judged by its full
+   * path from the root of the body. See GHSA-5hhw-6f66-2w72.
+   */
+  private filterWrittenKeys(
+    value: unknown,
+    options: { access: Access; modelName: string },
+    prefix = ""
+  ): void {
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        this.filterWrittenKeys(item, options, prefix);
+      }
+
+      return;
+    }
+
+    if (!isPlainObject(value)) {
+      return;
+    }
+
+    const body = value as Record<string, unknown>;
+
+    for (const key of Object.keys(body)) {
+      const path = `${prefix}${key}`;
+
+      if (this.isPathExcluded(path, { ...options, parents: false })) {
+        delete body[key];
+      } else {
+        this.filterWrittenKeys(body[key], options, `${path}.`);
+      }
+    }
+  }
+
+  /**
+   * Removes excluded keys from the body of a create or update request.
+   */
+  filterBody(
+    body: Record<string, unknown> | Record<string, unknown>[],
+    options: {
+      access: Access;
+      modelName: string;
+      populate?: Exclude<QueryOptions["populate"], string>;
+    }
+  ) {
+    const filtered = this.filterObject(body, options);
+
+    if (
+      this.getExcluded({ access: options.access, modelName: options.modelName })
+        .length > 0
+    ) {
+      this.filterWrittenKeys(filtered, {
+        access: options.access,
+        modelName: options.modelName,
+      });
+    }
+
+    return filtered;
   }
 
   /**

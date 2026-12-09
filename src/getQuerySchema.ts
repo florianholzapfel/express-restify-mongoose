@@ -45,33 +45,6 @@ function assertQueryIsSafe(
   }
 }
 
-const PopulateOptionsSchema = z.object({
-  path: z.string(),
-  match: z.record(z.string(), z.unknown()).optional(),
-  options: z.record(z.string(), z.unknown()).optional(),
-  select: z.string().optional(),
-  populate: z.record(z.string(), z.unknown()).optional(),
-  // Configure populate query to not use strict populate to maintain
-  // behavior from Mongoose previous to v6 (unless already configured)
-  strictPopulate: z.boolean().optional().default(false),
-});
-
-const PopulateSchema = z.preprocess((value) => {
-  if (typeof value === "string") {
-    if (value.startsWith("{")) {
-      return JSON.parse(`[${value}]`);
-    }
-
-    if (value.startsWith("[")) {
-      return JSON.parse(value);
-    }
-
-    return value;
-  }
-
-  return Array.isArray(value) ? value : [value];
-}, z.union([z.string(), z.array(PopulateOptionsSchema)]));
-
 const SelectSchema = z.preprocess((value) => {
   const fieldToRecord = (field: string) => {
     if (field.startsWith("-")) {
@@ -113,6 +86,58 @@ const LimitSkipSchema = z.preprocess((value) => {
 
   return Number(value);
 }, z.number());
+
+// Query options mongoose applies to the populate query. Only ordering and
+// paging are accepted: mongoose calls the query method named after every other
+// key, and `projection`, `select` and `populate` there change what the
+// populated documents contain without the resource filter seeing it. A
+// projection value such as "$password" is evaluated by MongoDB and copies the
+// field under a key that is not excluded. See GHSA-4qm6-pvqq-hc85.
+const PopulateQueryOptionsSchema = z
+  .object({
+    sort: SortSchema.optional(),
+    limit: LimitSkipSchema.optional(),
+    skip: LimitSkipSchema.optional(),
+  })
+  .strict();
+
+type PopulateOptions = {
+  path: string;
+  match?: Record<string, unknown> | undefined;
+  options?: z.infer<typeof PopulateQueryOptionsSchema> | undefined;
+  select?: string | undefined;
+  populate?: PopulateOptions | undefined;
+  strictPopulate: boolean;
+};
+
+const PopulateOptionsSchema: z.ZodType<PopulateOptions> = z.object({
+  path: z.string(),
+  match: z.record(z.string(), z.unknown()).optional(),
+  options: PopulateQueryOptionsSchema.optional(),
+  select: z.string().optional(),
+  // A nested populate is a populate too: it is parsed with this schema, so
+  // that its options are restricted the same way at every level
+  populate: z.lazy(() => PopulateOptionsSchema).optional(),
+  // Configure populate query to not use strict populate to maintain
+  // behavior from Mongoose previous to v6 (unless already configured)
+  strictPopulate: z.boolean().optional().default(false),
+});
+
+const PopulateSchema = z.preprocess((value) => {
+  if (typeof value === "string") {
+    if (value.startsWith("{")) {
+      return JSON.parse(`[${value}]`);
+    }
+
+    if (value.startsWith("[")) {
+      return JSON.parse(value);
+    }
+
+    return value;
+  }
+
+  return Array.isArray(value) ? value : [value];
+}, z.union([z.string(), z.array(PopulateOptionsSchema)]));
 
 export function getQueryOptionsSchema({ allowRegex }: { allowRegex: boolean }) {
   const QuerySchema = z
