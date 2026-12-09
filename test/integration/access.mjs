@@ -2587,7 +2587,11 @@ export default function (createFn, setup, dismantle) {
         number: "1",
         total: 10,
         items: [{ name: "Anvil", cost: 4, note: "heavy" }],
-        shipping: { city: "Berlin", phone: "555" },
+        shipping: {
+          city: "Berlin",
+          phone: "555",
+          parcels: [{ label: "A", code: "s3cret" }],
+        },
         codes: ["x"],
       };
 
@@ -2677,6 +2681,42 @@ export default function (createFn, setup, dismantle) {
           assert.equal(body.shipping.phone, "555");
           done();
         });
+      });
+
+      // an array below the first key of an excluded path was not looked into
+      it("GET /Order/:id 200 - excludes a field in an array of a subdocument", (done) => {
+        get("none", (err, res, body) => {
+          assert.ok(!err);
+          assert.equal(res.statusCode, 200);
+          assert.deepEqual(
+            body.shipping.parcels.map(({ label, code }) => ({ label, code })),
+            [{ label: "A", code: undefined }]
+          );
+
+          get("admin", (err, res, body) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 200);
+            assert.equal(body.shipping.parcels[0].code, "s3cret");
+            done();
+          });
+        });
+      });
+
+      it("GET /Order 200 - excludes a field in an array of a subdocument", (done) => {
+        request.get(
+          {
+            url: `${testUrl}/api/v1/Order`,
+            json: true,
+          },
+          (err, res, body) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 200);
+            assert.equal(body.length, 1);
+            assert.equal(body[0].shipping.parcels[0].label, "A");
+            assert.equal(body[0].shipping.parcels[0].code, undefined);
+            done();
+          }
+        );
       });
 
       [

@@ -115,4 +115,110 @@ describe("weedout", () => {
       });
     });
   });
+
+  it("removes keys inside an object array that is not the first key", () => {
+    const src = {
+      foo: {
+        bar: [
+          { baz: "to", qux: 1 },
+          { baz: "be", qux: 2 },
+        ],
+      },
+    };
+
+    weedout(src, "foo.bar.baz");
+
+    assert.deepEqual(src, {
+      foo: {
+        bar: [{ qux: 1 }, { qux: 2 }],
+      },
+    });
+  });
+
+  it("removes keys below an object array that is not the first key", () => {
+    const src = {
+      a: {
+        b: {
+          c: [{ d: { e: 1, f: 2 } }, { d: { e: 3, f: 4 } }],
+        },
+      },
+    };
+
+    weedout(src, "a.b.c.d.e");
+
+    assert.deepEqual(src, {
+      a: {
+        b: {
+          c: [{ d: { f: 2 } }, { d: { f: 4 } }],
+        },
+      },
+    });
+  });
+
+  it("removes keys inside object arrays at different depths", () => {
+    const src = {
+      foo: [
+        {
+          bar: {
+            baz: [
+              { qux: 1, keep: 1 },
+              { qux: 2, keep: 2 },
+            ],
+          },
+        },
+      ],
+    };
+
+    weedout(src, "foo.bar.baz.qux");
+
+    assert.deepEqual(src, {
+      foo: [
+        {
+          bar: {
+            baz: [{ keep: 1 }, { keep: 2 }],
+          },
+        },
+      ],
+    });
+  });
+
+  it("removes keys inside arrays of arrays", () => {
+    const src = {
+      foo: [[{ bar: 1, keep: 1 }], [{ bar: 2, keep: 2 }]],
+    };
+
+    weedout(src, "foo.bar");
+
+    assert.deepEqual(src, {
+      foo: [[{ keep: 1 }], [{ keep: 2 }]],
+    });
+  });
+
+  it("removes an array that is the last key", () => {
+    const src = {
+      foo: {
+        bar: [1, 2],
+        baz: 3,
+      },
+    };
+
+    weedout(src, "foo.bar");
+
+    assert.deepEqual(src, { foo: { baz: 3 } });
+  });
+
+  it("ignores values that are not objects on the way", () => {
+    const src = {
+      foo: "bar",
+      list: ["a", null, 1, { length: 2, keep: 1 }],
+    };
+
+    weedout(src, "foo.length");
+    weedout(src, "list.length");
+
+    assert.deepEqual(src, {
+      foo: "bar",
+      list: ["a", null, 1, { keep: 1 }],
+    });
+  });
 });

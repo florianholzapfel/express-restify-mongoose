@@ -90,6 +90,12 @@ export default function () {
     shipping: new Schema({
       city: { type: String },
       phone: { type: String, access: "private" },
+      parcels: [
+        {
+          label: { type: String },
+          code: { type: String, access: "private" },
+        },
+      ],
     }),
     codes: [{ type: String, access: "private" }],
   });

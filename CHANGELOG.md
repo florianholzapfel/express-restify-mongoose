@@ -13,6 +13,8 @@
 - **security:** `access: "private"` and `access: "protected"` declared in a schema are now honoured inside subdocuments. Only the paths of the served schema itself were read, so the option was ignored on a field of a subdocument in an array (`items: [{ cost: { type: Number, access: "private" } }]`), on a field of a single subdocument schema, and on an array that carries it on the type of its elements (`codes: [{ type: String, access: "private" }]`). Such fields were returned, could be queried and could be written by any client — CWE-200, CWE-915.
   - the paths are collected at any depth and treated like those listed in the `private` and `protected` options, which were not affected.
   - **behaviour change:** applications that declare `access` on such a field will see it removed from responses, rejected in `query` and `sort` with `excluded_field_in_query`, and dropped from request bodies, for requests without the access to it.
+- **security:** private and protected fields are now removed from the elements of an array that is not the first key of their path. With `shipping.parcels.code` excluded and `parcels` an array, the field was left in every response: when an array was met, its elements were given the path without its first key, which is only right when the array is that first key. Paths with the array first (`purchases.number`) were not affected — CWE-200.
+  - this applies to paths listed in the `private` and `protected` options and to those declared with `access` in the schema, at any depth and through arrays of arrays.
 
 ### 9.0.16
 
