@@ -817,6 +817,61 @@ export default function (createFn, setup, dismantle) {
         );
       });
 
+      // GHSA-4qm6-pvqq-hc85: with protected access, a projection in the
+      // populate options returned private fields
+      describe("populate options", () => {
+        it("GET /Invoice 400 - projection of a private field in populate options", (done) => {
+          request.get(
+            {
+              url: `${testUrl}/api/v1/Invoice`,
+              qs: {
+                populate: JSON.stringify({
+                  path: "customer",
+                  options: { projection: { name: "$age" } },
+                }),
+              },
+              json: true,
+            },
+            (err, res, body) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 400);
+              assert.deepEqual(body, {
+                name: "Error",
+                message: "invalid_json_query",
+              });
+              done();
+            }
+          );
+        });
+
+        it("GET /Invoice 200 - populate keeps protected and removes private fields", (done) => {
+          request.get(
+            {
+              url: `${testUrl}/api/v1/Invoice`,
+              qs: {
+                populate: JSON.stringify({
+                  path: "customer",
+                  options: { sort: "name", limit: 1 },
+                }),
+              },
+              json: true,
+            },
+            (err, res, body) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 200);
+
+              const { customer } = body.find(
+                (item) => item.customer && item.customer.name === "Bob"
+              );
+
+              assert.equal(customer.comment, "Boo");
+              assert.equal(customer.age, undefined);
+              done();
+            }
+          );
+        });
+      });
+
       it("GET /Customer?distinct=age 200", (done) => {
         request.get(
           {
@@ -1747,6 +1802,64 @@ export default function (createFn, setup, dismantle) {
               done();
             }
           );
+        });
+
+        describe("self-reference", () => {
+          beforeEach(() =>
+            db.models.Customer.create({
+              name: "Jane",
+              age: 34,
+              comment: "Jay",
+              referredBy: customer._id,
+            })
+          );
+
+          it("GET /Customer 400 - projection in populate options", (done) => {
+            request.get(
+              {
+                url: `${testUrl}/api/v1/Customer`,
+                qs: populateQs({
+                  path: "referredBy",
+                  options: {
+                    projection: { name: "$age", address: "$comment" },
+                  },
+                }),
+                json: true,
+              },
+              (err, res, body) => {
+                assert.ok(!err);
+                assert.equal(res.statusCode, 400);
+                assert.deepEqual(body, {
+                  name: "Error",
+                  message: "invalid_json_query",
+                });
+                done();
+              }
+            );
+          });
+
+          it("GET /Customer 200 - filters the populated document", (done) => {
+            request.get(
+              {
+                url: `${testUrl}/api/v1/Customer`,
+                qs: populateQs({ path: "referredBy" }),
+                json: true,
+              },
+              (err, res, body) => {
+                assert.ok(!err);
+                assert.equal(res.statusCode, 200);
+
+                const { referredBy } = body.find(
+                  (item) => item.name === "Jane"
+                );
+
+                assert.equal(referredBy.name, "Bob");
+                assert.equal(referredBy.age, undefined);
+                assert.equal(referredBy.comment, undefined);
+                done();
+              }
+            );
+          });
         });
 
         it("GET /Invoice 400 - nested populate sorted by an excluded field", (done) => {

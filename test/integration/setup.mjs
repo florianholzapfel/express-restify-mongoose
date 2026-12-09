@@ -33,6 +33,7 @@ export default function () {
           },
         ],
         returns: [{ type: Schema.Types.ObjectId, ref: "Product" }],
+        referredBy: { type: Schema.Types.ObjectId, ref: "Customer" },
         creditCard: { type: String, access: "protected" },
         ssn: { type: String, access: "private" },
         coordinates: { type: [Number], index: "2dsphere" },
