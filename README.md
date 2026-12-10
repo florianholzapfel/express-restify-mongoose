@@ -31,6 +31,8 @@ npm install express-restify-mongoose --save
 
 Found a bug or have a suggestion to make? Have a took at [issues or open a new one](https://github.com/florianholzapfel/express-restify-mongoose/issues).
 
+Found a security problem? Please read the [security policy](SECURITY.md) first. Advisories from accounts with an empty profile are closed without review.
+
 Everyone is welcome to contribute code by [creating a pull request](https://github.com/florianholzapfel/express-restify-mongoose/pulls), just make sure to follow [standard style](https://github.com/feross/standard).
 
 Many thanks to all [contributors](https://github.com/florianholzapfel/express-restify-mongoose/graphs/contributors)!
