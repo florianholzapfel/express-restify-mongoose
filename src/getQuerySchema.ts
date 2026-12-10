@@ -10,6 +10,22 @@ import { z } from "zod";
 // rejects a $function/$accumulator nested inside an $expr.
 const BLOCKED_OPERATORS = new Set(["$where", "$function", "$accumulator"]);
 
+// Every operator that matches a value against a client-supplied regular
+// expression, rejected when `allowRegex` is false. `$regex` and `$options` are
+// the query operator, `$regexMatch`, `$regexFind` and `$regexFindAll` are its
+// aggregation counterparts and reach the query through `$expr`. `$jsonSchema`
+// matches with its `pattern` and `patternProperties` keywords, which are not
+// told apart from property names here, so it is rejected as a whole. See
+// GHSA-m89w-gwqp-frr8.
+const REGEX_OPERATORS = new Set([
+  "$regex",
+  "$options",
+  "$regexMatch",
+  "$regexFind",
+  "$regexFindAll",
+  "$jsonSchema",
+]);
+
 /**
  * Recursively rejects server-side JavaScript operators in untrusted query
  * input. Also enforces `allowRegex` structurally (on the parsed object) so it
@@ -37,7 +53,7 @@ function assertQueryIsSafe(
       throw new Error("operator_not_allowed");
     }
 
-    if (!allowRegex && (key === "$regex" || key === "$options")) {
+    if (!allowRegex && REGEX_OPERATORS.has(key)) {
       throw new Error("regex_not_allowed");
     }
 

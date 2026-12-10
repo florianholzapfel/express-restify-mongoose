@@ -511,6 +511,86 @@ describe("prepareQuery", () => {
       assertRejected(req);
     });
 
+    // GHSA-m89w-gwqp-frr8: the aggregation regex operators and $jsonSchema
+    // match against a regular expression just as $regex does.
+    for (const [name, query] of [
+      [
+        "$regexMatch inside $expr",
+        { $expr: { $regexMatch: { input: "$foo", regex: "^b" } } },
+      ],
+      [
+        "$regexFind inside $expr",
+        { $expr: { $ne: [{ $regexFind: { input: "$foo", regex: "^b" } }, null] } },
+      ],
+      [
+        "$regexFindAll inside $expr",
+        {
+          $expr: {
+            $gt: [{ $size: { $regexFindAll: { input: "$foo", regex: "^b" } } }, 0],
+          },
+        },
+      ],
+      [
+        "$regexMatch nested in $and",
+        { $and: [{ $expr: { $regexMatch: { input: "$foo", regex: "^b" } } }] },
+      ],
+      ["$jsonSchema", { $jsonSchema: { properties: { foo: { pattern: "^b" } } } }],
+    ]) {
+      it(`rejects ${name} when allowRegex is false`, () => {
+        let req = {
+          query: {
+            query: JSON.stringify(query),
+          },
+        };
+
+        getPrepareQueryHandler({ ...options, allowRegex: false })(req, {}, next);
+
+        assertRejected(req);
+      });
+
+      it(`rejects ${name} in populate.match when allowRegex is false`, () => {
+        let req = {
+          query: {
+            populate: JSON.stringify({ path: "foo", match: query }),
+          },
+        };
+
+        getPrepareQueryHandler({ ...options, allowRegex: false })(req, {}, next);
+
+        assertRejected(req);
+      });
+
+      it(`still allows ${name} when allowRegex is true`, () => {
+        let req = {
+          query: {
+            query: JSON.stringify(query),
+          },
+        };
+
+        getPrepareQueryHandler(options)(req, {}, next);
+
+        assert.deepEqual(req.erm.query, { query });
+        sinon.assert.calledOnce(next);
+        sinon.assert.notCalled(options.onError);
+      });
+    }
+
+    it("still allows $expr without a regex operator when allowRegex is false", () => {
+      let req = {
+        query: {
+          query: '{"$expr":{"$gt":["$foo","$bar"]}}',
+        },
+      };
+
+      getPrepareQueryHandler({ ...options, allowRegex: false })(req, {}, next);
+
+      assert.deepEqual(req.erm.query, {
+        query: { $expr: { $gt: ["$foo", "$bar"] } },
+      });
+      sinon.assert.calledOnce(next);
+      sinon.assert.notCalled(options.onError);
+    });
+
     it("still allows $regex in a nested object query when allowRegex is true", () => {
       let req = {
         query: {
