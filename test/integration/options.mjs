@@ -964,5 +964,90 @@ export default function (createFn, setup, dismantle) {
         }
       );
     });
+
+    // GHSA-m89w-gwqp-frr8: operators that match against a regular expression
+    // without being named $regex
+    for (const [name, query] of [
+      [
+        "$regexMatch in $expr",
+        { $expr: { $regexMatch: { input: "$name", regex: "^B" } } },
+      ],
+      [
+        "$regexFind in $expr",
+        { $expr: { $ne: [{ $regexFind: { input: "$name", regex: "^B" } }, null] } },
+      ],
+      [
+        "$regexFindAll in $expr",
+        {
+          $expr: {
+            $gt: [{ $size: { $regexFindAll: { input: "$name", regex: "^B" } } }, 0],
+          },
+        },
+      ],
+      ["$jsonSchema", { $jsonSchema: { properties: { name: { pattern: "^B" } } } }],
+    ]) {
+      it(`GET /Customer 400 - ${name} in query`, (done) => {
+        request.get(
+          {
+            url: `${testUrl}/api/v1/Customer`,
+            qs: {
+              query: JSON.stringify(query),
+            },
+            json: true,
+          },
+          (err, res, body) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 400);
+            assert.deepEqual(body, {
+              message: "invalid_json_query",
+              name: "Error",
+            });
+            done();
+          }
+        );
+      });
+
+      it(`GET /Customer 400 - ${name} in populate match`, (done) => {
+        request.get(
+          {
+            url: `${testUrl}/api/v1/Customer`,
+            qs: {
+              populate: JSON.stringify({ path: "account", match: query }),
+            },
+            json: true,
+          },
+          (err, res, body) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 400);
+            assert.deepEqual(body, {
+              message: "invalid_json_query",
+              name: "Error",
+            });
+            done();
+          }
+        );
+      });
+    }
+
+    it("GET /Customer 200 - $expr without a regular expression", (done) => {
+      request.get(
+        {
+          url: `${testUrl}/api/v1/Customer`,
+          qs: {
+            query: JSON.stringify({
+              $expr: { $eq: ["$name", "Bob"] },
+            }),
+          },
+          json: true,
+        },
+        (err, res, body) => {
+          assert.ok(!err);
+          assert.equal(res.statusCode, 200);
+          assert.equal(body.length, 1);
+          assert.equal(body[0].name, "Bob");
+          done();
+        }
+      );
+    });
   });
 }

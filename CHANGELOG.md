@@ -1,5 +1,14 @@
 # Changelog
 
+### 9.0.19
+
+- **security:** `allowRegex: false` now also rejects the operators that match against a regular expression without being named `$regex`. Only the keys `$regex` and `$options` were refused, so a client could still filter by a regular expression of its choice with the aggregation operators `$regexMatch`, `$regexFind` and `$regexFindAll` inside `$expr`, for example `GET /Model?query={"$expr":{"$regexMatch":{"input":"$name","regex":"^B"}}}`, or with the `pattern` keyword of `$jsonSchema`. Such requests are now rejected with `400` and the message `invalid_json_query` — CWE-943. [GHSA-m89w-gwqp-frr8]
+  - this applies to `query` and to `populate.match`, at any depth.
+  - versions before 9.0.11 refused the `$expr` operators by accident: they looked for the text `$regex` in the raw query, which `$regexMatch` contains. The check on the parsed query introduced in 9.0.11 compared whole keys and let them through.
+  - `$expr` without one of these operators is still accepted, and nothing changes when `allowRegex` is `true`, the default.
+  - `allowRegex: false` stops regular expressions, it does not hide the value of a field: a client can still narrow it down with comparisons such as `$gte` and `$lt`. Mark a field as `private` or `protected` to keep it from being queried.
+  - **behaviour change:** with `allowRegex: false`, `$jsonSchema` is rejected as a whole, its `pattern` and `patternProperties` keywords are not told apart from property names.
+
 ### 9.0.18
 
 - **security:** `limit` and `skip` now have to be whole numbers from zero up. The `limit` option, which caps the number of documents a client can ask for, only replaced a client limit that was missing, zero or greater than the option. A negative limit is none of these and was passed on, and the MongoDB driver reads it as "one batch of that many documents": with `limit: 10`, `GET /Model?limit=-50` returned 50 documents, and a larger negative value up to 101, the default size of the first batch. Such requests are now rejected with `400` and the message `invalid_json_query` — CWE-770. [GHSA-c28p-xg8h-3g4w]
