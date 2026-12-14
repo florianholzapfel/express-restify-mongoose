@@ -9,6 +9,7 @@ import deleteTests from "./integration/delete.mjs";
 import hookTests from "./integration/hooks.mjs";
 import middlewareTests from "./integration/middleware.mjs";
 import optionsTests from "./integration/options.mjs";
+import populateFilterTests from "./integration/populateFilter.mjs";
 import readTests from "./integration/read.mjs";
 import updateTests from "./integration/update.mjs";
 import virtualsTests from "./integration/virtuals.mjs";
@@ -60,6 +61,7 @@ function runTests(createFn) {
     hookTests(createFn, setup, dismantle);
     middlewareTests(createFn, setup, dismantle);
     optionsTests(createFn, setup, dismantle);
+    populateFilterTests(createFn, setup, dismantle);
     virtualsTests(createFn, setup, dismantle);
   });
 }
