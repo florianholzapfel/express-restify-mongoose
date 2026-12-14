@@ -322,6 +322,91 @@ describe("resourceFilter", () => {
     });
   });
 
+  // a populated document whose model is not known was returned unfiltered,
+  // see GHSA-x728-x9xq-c96g
+  describe("filterObject with a populated path of unknown model", () => {
+    const db = setupDb();
+
+    db.initialize({
+      connect: false,
+    });
+
+    const filter = new Filter();
+
+    filter.add(db.models.Invoice, {
+      filteredKeys: { private: [], protected: [] },
+    });
+
+    filter.add(db.models.Customer, {
+      filteredKeys: { private: ["age"], protected: ["comment"] },
+    });
+
+    filter.add(db.models.Product, {
+      filteredKeys: { private: ["department.code"], protected: ["price"] },
+    });
+
+    const invoice = () => ({
+      amount: "42",
+      thing: {
+        name: "John",
+        age: 12,
+        comment: "Has a boat",
+        price: 4,
+        department: { name: "Toys", code: 5 },
+        returns: [{ name: "Sled", price: 42, age: 3 }],
+      },
+    });
+
+    const filtered = (populate, access = "public") =>
+      filter.filterObject(invoice(), {
+        access,
+        modelName: "Invoice",
+        populate: [populate],
+      });
+
+    it("removes the keys excluded in any model", () => {
+      assert.deepEqual(filtered({ path: "thing" }), {
+        amount: "42",
+        thing: {
+          name: "John",
+          department: { name: "Toys" },
+          returns: [{ name: "Sled", price: 42, age: 3 }],
+        },
+      });
+    });
+
+    it("removes the keys excluded in any model below the path", () => {
+      assert.deepEqual(
+        filtered({ path: "thing", populate: { path: "returns" } }).thing
+          .returns,
+        [{ name: "Sled" }]
+      );
+    });
+
+    it("honours access", () => {
+      assert.deepEqual(filtered({ path: "thing" }, "protected").thing, {
+        name: "John",
+        comment: "Has a boat",
+        price: 4,
+        department: { name: "Toys" },
+        returns: [{ name: "Sled", price: 42, age: 3 }],
+      });
+      assert.deepEqual(filtered({ path: "thing" }, "private"), invoice());
+    });
+
+    it("keeps the keys of other models when the model is known", () => {
+      const result = filter.filterObject(
+        { amount: "42", customer: { name: "John", age: 12, price: 4 } },
+        { access: "public", modelName: "Invoice", populate: [{ path: "customer" }] }
+      );
+
+      assert.deepEqual(result, {
+        amount: "42",
+        customer: { name: "John", price: 4 },
+      });
+    });
+  });
+
   describe("isPathExcluded", () => {
     const filter = new Filter();
     const modelName = "Customer";

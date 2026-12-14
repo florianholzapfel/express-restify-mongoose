@@ -300,6 +300,33 @@ export class Filter {
   }
 
   /**
+   * Gets the excluded keys of a populated document. When its model is not
+   * known (`refPath`, a `ref` function, anything populated below such a
+   * path), the keys excluded in any served model are removed: the document
+   * may be of any of them, and removing too much is the safe side. See
+   * GHSA-x728-x9xq-c96g.
+   */
+  private getPopulatedExcluded(options: {
+    access: Access;
+    modelName: string | undefined;
+  }): string[] {
+    if (options.modelName) {
+      return this.getExcluded({
+        access: options.access,
+        modelName: options.modelName,
+      });
+    }
+
+    return Array.from(
+      new Set(
+        Array.from(this.excludedMap.keys()).flatMap((modelName) =>
+          this.getExcluded({ access: options.access, modelName })
+        )
+      )
+    );
+  }
+
+  /**
    * Removes excluded keys from the populated subdocuments of a document, at
    * every level of a nested populate.
    */
@@ -337,9 +364,10 @@ export class Filter {
         }
       }
 
-      const excluded = modelName
-        ? this.getExcluded({ access: options.access, modelName })
-        : [];
+      const excluded = this.getPopulatedExcluded({
+        access: options.access,
+        modelName,
+      });
 
       for (const value of getValues(item, populate.path)) {
         this.filterItem(
