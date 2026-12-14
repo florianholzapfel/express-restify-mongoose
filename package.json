@@ -31,7 +31,7 @@
     "build": "run-p build:*",
     "build:cjs": "swc src --config module.type=commonjs --strip-leading-paths --out-dir dist",
     "build:dts": "tsup src/express-restify-mongoose.ts --dts-only",
-    "lint": "eslint . --ext .js,.ts",
+    "lint": "eslint . --ext .js,.mjs,.ts",
     "test": "run-s test:*",
     "test:express": "mocha -R spec ./test/express.mjs --timeout 10s",
     "test:filter": "mocha -R spec ./test/integration/resource_filter.mjs --timeout 10s",
