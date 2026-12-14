@@ -3,14 +3,18 @@
     "es2021": true
   },
   "extends": ["eslint:recommended", "plugin:@typescript-eslint/recommended"],
+  "ignorePatterns": ["dist/"],
   "overrides": [
     {
       "env": {
         "mocha": true,
         "node": true
       },
-      "files": ["test/**/*.js"],
-      "plugins": ["mocha"]
+      "files": ["test/**/*.mjs"],
+      "plugins": ["mocha"],
+      "rules": {
+        "mocha/no-exclusive-tests": "error"
+      }
     }
   ],
   "parser": "@typescript-eslint/parser",
