@@ -1,5 +1,13 @@
 # Changelog
 
+### 9.0.20
+
+- **security:** private and protected fields are now removed from populated documents whose model is not named by a `ref` string. The model of a populated path was only found for `ref: "Model"`. For a populate virtual, a `refPath`, and a `ref` given as a model or as a function, no model was found and the populated documents were returned as stored: with `editor: { type: ObjectId, refPath: "editorModel" }`, `GET /Post?populate=editor` returned the private fields of the editor, at the first level and inside a nested `populate` — CWE-200. [GHSA-x728-x9xq-c96g]
+  - the model of a populate virtual and of a `ref` given as a model is now found, and its excluded fields are removed as for a `ref` string.
+  - the model behind a `refPath` or a `ref` function depends on the document. The fields excluded in any served model are removed from such populated documents, and from everything populated below them.
+  - only applications that populate such a path to a model with `private` or `protected` fields were affected.
+  - **behaviour change:** a document populated through a `refPath` or a `ref` function loses a field that is excluded in another served model under the same name, even when it is not excluded in its own.
+
 ### 9.0.19
 
 - **security:** `allowRegex: false` now also rejects the operators that match against a regular expression without being named `$regex`. Only the keys `$regex` and `$options` were refused, so a client could still filter by a regular expression of its choice with the aggregation operators `$regexMatch`, `$regexFind` and `$regexFindAll` inside `$expr`, for example `GET /Model?query={"$expr":{"$regexMatch":{"input":"$name","regex":"^B"}}}`, or with the `pattern` keyword of `$jsonSchema`. Such requests are now rejected with `400` and the message `invalid_json_query` — CWE-943. [GHSA-m89w-gwqp-frr8]
