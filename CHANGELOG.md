@@ -1,5 +1,26 @@
 # Changelog
 
+### Unreleased
+
+- **security:** private and protected fields are now removed from populated documents of a model that is not served. Only the fields of served models were known, so with `author: { type: ObjectId, ref: "Account" }` and `Account` not passed to `serve`, `GET /Post?populate=author` returned the accounts as stored, including the fields their schema marks with `access: "private"`. `populate.match` and `populate.options.sort` on such a field were accepted as well.
+  - the fields a model that is not served declares with `access` in its schema are now excluded, at every level of a nested populate. Fields can only be listed in the `private` and `protected` options for a model that is served.
+  - a populated path whose model name no model is registered under is treated like one whose model is not known: the fields excluded in any served model are removed.
+- **security:** `contextFilter` now also applies to populated documents. It only restricted the documents of the route itself, so a request could read a document through `populate` that the route of its model would not return: with a `contextFilter` on `Customer` that hides some customers, `GET /Invoice?populate=customer` still returned them.
+  - the conditions of the `contextFilter` of the populated model are added to `populate.match`, at every level of a nested populate and on every route that takes `populate`, including create and update. They are read from the query the filter hands to `done`; a filter that hands back the model has none.
+  - a model served on several routes has a `contextFilter` per route. All of them apply to its populated documents, the route they would be read on is not known.
+  - a populated path whose model depends on the document (`refPath`, a `ref` function) is not restricted, and neither is one to a model that is not served.
+  - **behaviour change:** a referenced document the filter hides is populated as `null` instead of the document, and is left out of a populated array. The `contextFilter` of a model is now also called, with the request, for requests to other models that populate it.
+- **security:** a model served on several routes now keeps the `private` and `protected` fields of each route. There was one list per model, that of the last `serve` call: after `serve(app, User, { name: "PublicUser", private: ["email"] })` and `serve(app, User, { name: "AdminUser" })`, `GET /PublicUser` returned `email`, accepted it in `query` and `sort`, and wrote it from a request body.
+  - where the route is not known, for a document of the model that another model populates, the fields of all its routes are excluded.
+  - the arrays passed as `private` and `protected` are no longer written to. Without these options every model shared one list, so a field marked with `access` in the schema of one model was also excluded, under the same name, in all models served without the options.
+- **security:** the private and protected fields of discriminators no longer depend on the order of the `serve` calls. A base model only had the fields of the discriminators that were served before it, and a discriminator did not have the fields listed in the options of its base model. A base model now excludes the fields of all its discriminators, served or not, and a discriminator those of its base model.
+- **security:** a field with `select: false` in the schema is now private. Mongoose only leaves such a field out by default: `GET /User?select=password` and `GET /User?select=+password` returned it, and `query` and `sort` could use it.
+  - **behaviour change:** such a field is removed from responses, rejected in `query`, `sort` and `distinct`, and dropped from request bodies, for requests without `private` access. Declare `access: "public"` or `access: "protected"` next to `select: false` on a field that is only hidden by default, a large one for example.
+- **security:** `DELETE /Model` with `limit` or `skip` is now refused. Neither applies to a delete: `DELETE /Model?limit=1` deleted every document that matched the query, or all documents without one.
+  - **behaviour change:** such a request returns `400` and deletes nothing. The `limit` option of `serve` does not apply to `DELETE /Model`, as before.
+- **security:** an error thrown or rejected by `modelFactory.getModel` is now answered with `500` through `onError`. It was not handled, which ends the process on express 4: one request for which `getModel` fails, for an unknown tenant for example, stopped the server.
+- **ci:** in the publish workflow only the job that publishes may request the token npm accepts, the test job could before. Actions are referenced by commit, and the publish job installs dependencies without running their install scripts.
+
 ### 9.0.20
 
 - **security:** private and protected fields are now removed from populated documents whose model is not named by a `ref` string. The model of a populated path was only found for `ref: "Model"`. For a populate virtual, a `refPath`, and a `ref` given as a model or as a function, no model was found and the populated documents were returned as stored: with `editor: { type: ObjectId, refPath: "editorModel" }`, `GET /Post?populate=editor` returned the private fields of the editor, at the first level and inside a nested `populate` — CWE-200. [GHSA-x728-x9xq-c96g]

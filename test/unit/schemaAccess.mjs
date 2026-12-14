@@ -20,6 +20,21 @@ describe("getSchemaAccess", () => {
     });
   });
 
+  it("lists the paths hidden with select: false as private", () => {
+    const schema = new Schema({
+      name: String,
+      password: { type: String, select: false },
+      bio: { type: String, select: false, access: "public" },
+      card: { type: String, select: false, access: "protected" },
+      items: [{ cost: { type: Number, select: false } }],
+    });
+
+    assert.deepEqual(getSchemaAccess(schema), {
+      private: ["password", "items.cost"],
+      protected: ["card"],
+    });
+  });
+
   it("lists the paths of subdocuments in an array", () => {
     const schema = new Schema({
       items: [

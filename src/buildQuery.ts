@@ -18,7 +18,11 @@ export function getBuildQuery(
         query.where(queryOptions.query);
       }
 
-      if (queryOptions.skip) {
+      // deleteMany takes neither an offset nor a limit
+      // @ts-expect-error this is fine 🐶🔥
+      const isDelete = query.op === "deleteMany";
+
+      if (queryOptions.skip && !isDelete) {
         query.skip(queryOptions.skip);
       }
 
@@ -36,6 +40,7 @@ export function getBuildQuery(
         queryOptions.limit &&
         // @ts-expect-error this is fine 🐶🔥
         query.op !== "countDocuments" &&
+        !isDelete &&
         !queryOptions.distinct
       ) {
         query.limit(queryOptions.limit);

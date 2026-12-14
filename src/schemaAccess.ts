@@ -1,7 +1,7 @@
 import type mongoose from "mongoose";
 
 type SchemaTypeLike = {
-  options?: { access?: unknown };
+  options?: { access?: unknown; select?: unknown };
   schema?: mongoose.Schema;
   caster?: { options?: { access?: unknown } };
   embeddedSchemaType?: { options?: { access?: unknown } };
@@ -9,7 +9,7 @@ type SchemaTypeLike = {
 
 /**
  * Lists the paths a schema marks with `access: "private"` or
- * `access: "protected"`, including those of its subdocuments and of the
+ * `access: "protected"`, and those it hides with `select: false`, including those of its subdocuments and of the
  * subdocuments in its arrays: `eachPath` only yields the paths of the schema
  * itself, `items` but not `items.cost`.
  */
@@ -42,6 +42,17 @@ export function getSchemaAccess(
     const path = schemaType as unknown as SchemaTypeLike;
 
     add(`${prefix}${name}`, path.options?.access);
+
+    // `select: false` keeps a path out of the documents a query returns by
+    // default, but a client can ask for it by name (`select=password`,
+    // `select=+password`) and can filter and sort by it. A path that is
+    // hidden this way is private, unless it says otherwise with `access`.
+    if (
+      path.options?.select === false &&
+      typeof path.options.access !== "string"
+    ) {
+      add(`${prefix}${name}`, "private");
+    }
 
     // An array of values declared as `[{ type: String, access: "private" }]`
     // carries the option on the type of its elements

@@ -5,8 +5,9 @@ import mongoose from "mongoose";
 import { getBuildQuery } from "./buildQuery.js";
 import { getErrorHandler } from "./errorHandler.js";
 import { moredots } from "./moredots.js";
+import { getApplyPopulateContext } from "./populateContext.js";
 import { Filter } from "./resource_filter.js";
-import { Options } from "./types";
+import { FilteredKeys, Options } from "./types";
 
 export function operations(
   model: mongoose.Model<unknown>,
@@ -25,10 +26,12 @@ export function operations(
     | "upsert"
     | "updateDeep"
   >,
-  filter: Filter
+  filter: Filter,
+  filteredKeys?: FilteredKeys
 ) {
   const buildQuery = getBuildQuery(options);
   const errorHandler = getErrorHandler(options);
+  const applyPopulateContext = getApplyPopulateContext(filter, model.modelName);
 
   function findById(filteredContext: mongoose.Model<unknown>, id: unknown) {
     return filteredContext.findOne().and([
@@ -46,6 +49,7 @@ export function operations(
     return filter.isPathExcluded(req.erm.query.distinct, {
       access: req.access,
       modelName: model.modelName,
+      filteredKeys,
     });
   }
 
@@ -59,7 +63,9 @@ export function operations(
 
   /**
    * Rejects query options that filter or sort by a key the request may not
-   * read, see Filter.isQueryExcluded.
+   * read, see Filter.isQueryExcluded, then restricts what the request
+   * populates, see getApplyPopulateContext. In this order: the conditions of
+   * a `contextFilter` may use keys the request can not read.
    */
   function guarded(handler: RequestHandler): RequestHandler {
     return function (req, res, next) {
@@ -67,6 +73,7 @@ export function operations(
         filter.isQueryExcluded(req.erm.query, {
           access: req.access,
           modelName: model.modelName,
+          filteredKeys,
         })
       ) {
         return errorHandler(
@@ -77,7 +84,13 @@ export function operations(
         );
       }
 
-      return handler(req, res, next);
+      if (!req.erm.query?.populate) {
+        return handler(req, res, next);
+      }
+
+      applyPopulateContext(req)
+        .then(() => handler(req, res, next))
+        .catch((err) => errorHandler(err, req, res, next));
     };
   }
 
@@ -186,6 +199,18 @@ export function operations(
       return errorHandler(new Error('Model is undefined.'), req, res, next);
     }
 
+    // A delete has no limit and no offset: MongoDB deletes every document
+    // that matches, whatever the query says. Such a request is refused, it
+    // would delete more than it asks for.
+    if (req.erm.query?.limit || req.erm.query?.skip) {
+      return errorHandler(
+        new Error("limit_and_skip_not_allowed_in_delete"),
+        req,
+        res,
+        next
+      );
+    }
+
     options.contextFilter(contextModel, req, (filteredContext) => {
       buildQuery(filteredContext.deleteMany(), withoutDistinct(req))
         .then(() => {
@@ -272,6 +297,7 @@ export function operations(
     req.body = filter.filterBody(req.body || {}, {
       access: req.access,
       modelName: model.modelName,
+      filteredKeys,
       // @ts-expect-error this is fine 🐶🔥
       populate: req.erm.query?.populate,
     });
@@ -308,6 +334,7 @@ export function operations(
     req.body = filter.filterBody(req.body || {}, {
       access: req.access,
       modelName: model.modelName,
+      filteredKeys,
       // @ts-expect-error this is fine 🐶🔥
       populate: req.erm.query?.populate,
     });
