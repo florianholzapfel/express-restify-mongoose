@@ -141,6 +141,49 @@ GET /Customer?query={"age":{"$lte":12}}
 GET /Customer?query={"age":{"$ne":12}}
 ```
 
+### Text search
+
+A model with a [text index](https://www.mongodb.com/docs/manual/core/indexes/index-types/index-text/) is searched with `$text` in the query.
+
+```js
+const ProductSchema = new mongoose.Schema({
+  name: String
+})
+
+ProductSchema.index({ name: 'text' })
+```
+
+```
+GET /Product?query={"$text":{"$search":"deli"}}
+```
+
+The documents that match are returned in no particular order. To return them by relevance, sort by the text score, and select it to have it in the response. The value is `{"$meta":"textScore"}`, the name it is given is up to the request, `score` here.
+
+```
+GET /Product?query={"$text":{"$search":"deli"}}&sort={"score":{"$meta":"textScore"}}
+GET /Product?query={"$text":{"$search":"deli"}}&select={"score":{"$meta":"textScore"}}&sort={"score":{"$meta":"textScore"}}
+```
+
+Response to the second request:
+
+```js
+[{
+  _id: '5f1d7f3c2b1e4a0017a3c9d1',
+  name: 'Deli deli counter',
+  score: 1.5
+}, {
+  _id: '5f1d7f3c2b1e4a0017a3c9d2',
+  name: 'Deli sandwich',
+  score: 0.75
+}]
+```
+
+- With the score as the only key of `select`, the documents are returned whole. Next to selected fields, `select={"name":1,"score":{"$meta":"textScore"}}`, only those are returned.
+- In `sort`, the score can be followed by fields: `sort={"score":{"$meta":"textScore"},"name":1}`.
+- A request with the score and without `$text` in its query is answered with `400`.
+- No other value of `$meta` is accepted, and the sort of a `populate` does not take the score.
+- The score is not returned under the name of a [private](#private) or [protected](#protected) field the request has no access to, and a sort under such a name is answered with `400`.
+
 ### Populate
 
 [Population](http://mongoosejs.com/docs/populate.html) is the process of automatically replacing the specified paths in the document with document(s) from other collection(s).
