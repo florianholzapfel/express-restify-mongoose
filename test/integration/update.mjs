@@ -477,6 +477,87 @@ export default function (createFn, setup, dismantle) {
               })
               .catch(done);
           });
+
+          it(`${method} /Customer/:id 200 - keeps the ids next to populated returns`, (done) => {
+            const customer = customers[2];
+
+            request(
+              {
+                method,
+                url: `${testUrl}/api/v1/Customer/${customer._id}`,
+                json: {
+                  returns: [
+                    products[0]._id.toHexString(),
+                    { _id: products[1]._id.toHexString(), name: "Jacket" },
+                  ],
+                },
+              },
+              (err, res, body) => {
+                assert.ok(!err);
+                assert.equal(res.statusCode, 200);
+                assert.deepEqual(body.returns, [
+                  products[0]._id.toHexString(),
+                  products[1]._id.toHexString(),
+                ]);
+                done();
+              }
+            );
+          });
+
+          it(`${method} /Customer/:id 200 - update with a populated nested reference`, (done) => {
+            const customer = customers[0];
+
+            request(
+              {
+                method,
+                url: `${testUrl}/api/v1/Customer/${customer._id}`,
+                json: {
+                  favorites: {
+                    purchase: {
+                      item: {
+                        _id: products[1]._id.toHexString(),
+                        name: "Jacket",
+                      },
+                      number: 2,
+                    },
+                  },
+                },
+              },
+              (err, res, body) => {
+                assert.ok(!err);
+                assert.equal(res.statusCode, 200);
+                assert.equal(
+                  body.favorites.purchase.item,
+                  products[1]._id.toHexString()
+                );
+                assert.equal(body.favorites.purchase.number, 2);
+                done();
+              }
+            );
+          });
+
+          it(`${method} /Customer/:id 200 - a null in an array of references`, (done) => {
+            const customer = customers[2];
+
+            request(
+              {
+                method,
+                url: `${testUrl}/api/v1/Customer/${customer._id}`,
+                json: {
+                  returns: [null, products[1]._id.toHexString()],
+                },
+              },
+              (err, res, body) => {
+                assert.ok(!err);
+                assert.equal(res.statusCode, 200);
+                assert.deepEqual(body.returns, [
+                  null,
+                  products[1]._id.toHexString(),
+                ]);
+                done();
+              }
+            );
+          });
         });
       });
 
@@ -987,6 +1068,64 @@ export default function (createFn, setup, dismantle) {
                 );
               })
               .catch(done);
+          });
+
+          it(`${method} /Customer/:id 200 - keeps the ids next to populated returns`, (done) => {
+            const customer = customers[2];
+
+            request(
+              {
+                method,
+                url: `${testUrl}/api/v1/Customer/${customer._id}`,
+                json: {
+                  returns: [
+                    products[0]._id.toHexString(),
+                    { _id: products[1]._id.toHexString(), name: "Jacket" },
+                  ],
+                },
+              },
+              (err, res, body) => {
+                assert.ok(!err);
+                assert.equal(res.statusCode, 200);
+                assert.deepEqual(body.returns, [
+                  products[0]._id.toHexString(),
+                  products[1]._id.toHexString(),
+                ]);
+                done();
+              }
+            );
+          });
+
+          it(`${method} /Customer/:id 200 - update with a populated nested reference`, (done) => {
+            const customer = customers[0];
+
+            request(
+              {
+                method,
+                url: `${testUrl}/api/v1/Customer/${customer._id}`,
+                json: {
+                  favorites: {
+                    purchase: {
+                      item: {
+                        _id: products[1]._id.toHexString(),
+                        name: "Jacket",
+                      },
+                      number: 2,
+                    },
+                  },
+                },
+              },
+              (err, res, body) => {
+                assert.ok(!err);
+                assert.equal(res.statusCode, 200);
+                assert.equal(
+                  body.favorites.purchase.item,
+                  products[1]._id.toHexString()
+                );
+                assert.equal(body.favorites.purchase.number, 2);
+                done();
+              }
+            );
           });
         });
       });

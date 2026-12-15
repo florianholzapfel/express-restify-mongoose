@@ -117,6 +117,28 @@ export default function (createFn, setup, dismantle) {
           }
         );
       });
+
+      it("GET /Customer/:id/shallow 200", (done) => {
+        db.models.Customer.findOne({ name: "Bob" })
+          .then((customer) => {
+            request.get(
+              {
+                url: `${testUrl}/api/v1/Customer/${customer._id}/shallow`,
+                json: true,
+              },
+              (err, res, body) => {
+                assert.ok(!err);
+                assert.equal(res.statusCode, 200);
+                assert.equal(body.name, "Bob");
+                assert.equal(body._id, customer._id.toHexString());
+                assert.equal(body.purchases, true);
+                assert.equal(body.info, "Bob is awesome");
+                done();
+              }
+            );
+          })
+          .catch(done);
+      });
     });
 
     describe("readPreference: secondary", () => {

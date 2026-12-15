@@ -35,6 +35,12 @@
   - `serve` throws on a name it does not know, a name with a typo would otherwise leave out a route unnoticed. The order of the names does not matter.
   - without `getCount`, `GET /Model/count` is a request for the document with the id `count` if `getOne` is registered.
 
+- **docs:** the `upsert` option is now documented and tested, it has been there without either. With `upsert: true`, `POST`, `PUT` and `PATCH /Model/:id` create the document if there is none with the id. Nothing changes in how it behaves:
+  - the request is answered as an update, with `200`, and runs `preUpdate`, not `preCreate`. It creates documents on a server that leaves `post` out of `methods`.
+  - the document is created without the required fields the request leaves out, with `runValidators` as well: the validators of an update only know the fields it sets.
+  - it has no effect with `findOneAndUpdate: false`.
+  - with a `contextFilter`, the document is created with the fields the filter compares for equality. A request for a document the filter hides is answered with `400` and the duplicate key error of the database.
+
 ### 9.0.21
 
 - **security:** private and protected fields are now removed from populated documents of a model that is not served. Only the fields of served models were known, so with `author: { type: ObjectId, ref: "Account" }` and `Account` not passed to `serve`, `GET /Post?populate=author` returned the accounts as stored, including the fields their schema marks with `access: "private"`. `populate.match` and `populate.options.sort` on such a field were accepted as well. — CWE-200. [GHSA-748f-2w33-q4q4]

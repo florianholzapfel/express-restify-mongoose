@@ -343,6 +343,50 @@ export default function (createFn, setup, dismantle) {
         );
       });
 
+      it('GET /Customer?sort={"name":"desc"} 200', (done) => {
+        request.get(
+          {
+            url: `${testUrl}/api/v1/Customer`,
+            qs: {
+              sort: {
+                name: "desc",
+              },
+            },
+            json: true,
+          },
+          (err, res, body) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 200);
+            assert.equal(body.length, 3);
+            assert.equal(body[0].name, "Mike");
+            assert.equal(body[1].name, "John");
+            assert.equal(body[2].name, "Bob");
+            done();
+          }
+        );
+      });
+
+      it('GET /Customer?sort={"name":"asc"} 200 - as JSON', (done) => {
+        request.get(
+          {
+            url: `${testUrl}/api/v1/Customer`,
+            qs: {
+              sort: JSON.stringify({ name: "asc" }),
+            },
+            json: true,
+          },
+          (err, res, body) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 200);
+            assert.equal(body.length, 3);
+            assert.equal(body[0].name, "Bob");
+            assert.equal(body[1].name, "John");
+            assert.equal(body[2].name, "Mike");
+            done();
+          }
+        );
+      });
+
       it('GET /Customer?sort={"name":-1} 200', (done) => {
         request.get(
           {
