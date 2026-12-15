@@ -24,6 +24,7 @@
     "email": "flo.holzapfel@gmail.com"
   },
   "main": "./dist/express-restify-mongoose.js",
+  "types": "./dist/express-restify-mongoose.d.ts",
   "files": [
     "dist/"
   ],
