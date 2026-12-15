@@ -19,6 +19,7 @@ export function operations(
     | "idProperty"
     | "lean"
     | "limit"
+    | "maxTimeMS"
     | "onError"
     | "readPreference"
     | "runValidators"
@@ -34,11 +35,14 @@ export function operations(
   const applyPopulateContext = getApplyPopulateContext(filter, model.modelName);
 
   function findById(filteredContext: mongoose.Model<unknown>, id: unknown) {
-    return filteredContext.findOne().and([
+    const query = filteredContext.findOne().and([
       {
         [options.idProperty]: id,
       },
     ]);
+
+    // Kept by the update or delete the query is turned into
+    return options.maxTimeMS ? query.maxTimeMS(options.maxTimeMS) : query;
   }
 
   function isDistinctExcluded(req: Request) {

@@ -11,6 +11,7 @@ describe("buildQuery", () => {
     select: sinon.spy(),
     populate: sinon.spy(),
     distinct: sinon.spy(),
+    maxTimeMS: sinon.spy(),
   };
 
   afterEach(() => {
@@ -26,6 +27,25 @@ describe("buildQuery", () => {
       }
 
       assert.equal(result, query);
+    });
+  });
+
+  describe("maxTimeMS", () => {
+    it("calls maxTimeMS without query options", () => {
+      return getBuildQuery({ maxTimeMS: 500 })(query).then((result) => {
+        sinon.assert.calledOnce(query.maxTimeMS);
+        sinon.assert.calledWithExactly(query.maxTimeMS, 500);
+        assert.equal(result, query);
+      });
+    });
+
+    it("calls maxTimeMS with query options", () => {
+      return getBuildQuery({ maxTimeMS: 500 })(query, { query: "foo" }).then(
+        () => {
+          sinon.assert.calledOnce(query.maxTimeMS);
+          sinon.assert.calledWithExactly(query.maxTimeMS, 500);
+        }
+      );
     });
   });
 

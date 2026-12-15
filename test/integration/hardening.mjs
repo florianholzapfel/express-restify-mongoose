@@ -13,6 +13,7 @@ export default function (createFn, setup, dismantle) {
   const email = "sentinel-email";
   const secret = "sentinel-secret";
   const internal = "sentinel-internal";
+  const token = "sentinel-token";
 
   const model = (name, schema) =>
     mongoose.models[name] || mongoose.model(name, schema);
@@ -26,24 +27,41 @@ export default function (createFn, setup, dismantle) {
     })
   );
 
-  const Owner = model(
-    "HardeningOwner",
-    new Schema({
-      name: String,
-      hidden: { type: Boolean, access: "private" },
-      account: { type: Schema.Types.ObjectId, ref: "HardeningAccount" },
-    })
+  // The time limit of each query on owners and posts
+  const timeLimits = [];
+
+  const recordTimeLimit = (name) =>
+    function () {
+      timeLimits.push([name, this.getOptions().maxTimeMS]);
+    };
+
+  const OwnerSchema = new Schema({
+    name: String,
+    hidden: { type: Boolean, access: "private" },
+    account: { type: Schema.Types.ObjectId, ref: "HardeningAccount" },
+  });
+
+  OwnerSchema.pre(["find", "findOne"], recordTimeLimit("owner"));
+
+  const Owner = model("HardeningOwner", OwnerSchema);
+
+  const PostSchema = new Schema({
+    title: String,
+    author: { type: Schema.Types.ObjectId, ref: "HardeningAccount" },
+    owner: { type: Schema.Types.ObjectId, ref: "HardeningOwner" },
+    contributors: [{ type: Schema.Types.ObjectId, ref: "HardeningOwner" }],
+    // The same last key as `owner`, another model
+    audit: {
+      owner: { type: Schema.Types.ObjectId, ref: "HardeningAccount" },
+    },
+  });
+
+  PostSchema.pre(
+    ["find", "findOne", "findOneAndUpdate", "findOneAndDelete"],
+    recordTimeLimit("post")
   );
 
-  const Post = model(
-    "HardeningPost",
-    new Schema({
-      title: String,
-      author: { type: Schema.Types.ObjectId, ref: "HardeningAccount" },
-      owner: { type: Schema.Types.ObjectId, ref: "HardeningOwner" },
-      contributors: [{ type: Schema.Types.ObjectId, ref: "HardeningOwner" }],
-    })
-  );
+  const Post = model("HardeningPost", PostSchema);
 
   const Comment = model(
     "HardeningComment",
@@ -113,6 +131,14 @@ export default function (createFn, setup, dismantle) {
         });
         serve(app, Post, options);
         serve(app, Comment, options);
+        serve(app, Post, { ...options, name: "TimedPost", maxTimeMS: 5000 });
+        serve(app, Post, {
+          ...options,
+          name: "TimedDocumentPost",
+          maxTimeMS: 5000,
+          findOneAndUpdate: false,
+          findOneAndRemove: false,
+        });
 
         // The same model on two routes, the stricter one first
         serve(app, Person, {
@@ -144,6 +170,20 @@ export default function (createFn, setup, dismantle) {
           },
         });
 
+        serve(app, Tenant, {
+          ...options,
+          name: "DeniedTenant",
+          access: () => {
+            const err = new Error("denied");
+
+            // What an HTTP client attaches to the errors it throws
+            err.config = { headers: { Authorization: `Bearer ${token}` } };
+            err.code = "ERR_BAD_REQUEST";
+
+            return Promise.reject(err);
+          },
+        });
+
         server = app.listen(testPort, done);
       });
     });
@@ -165,6 +205,7 @@ export default function (createFn, setup, dismantle) {
         author: account._id,
         owner: owner._id,
         contributors: [owner._id, eve._id],
+        audit: { owner: account._id },
       });
 
       const hiddenPost = await Post.create({ title: "Kite", owner: eve._id });
@@ -472,6 +513,169 @@ export default function (createFn, setup, dismantle) {
 
         assert.equal(response.status, 204);
         assert.equal(await Person.countDocuments(), 1);
+      });
+    });
+
+    describe("populate of a nested path", () => {
+      it("GET /HardeningPost?populate=audit.owner 200 - excludes the fields of its own model", async () => {
+        const { status, text, body } = await get(
+          "HardeningPost?populate=audit.owner"
+        );
+
+        assert.equal(status, 200);
+        assert.equal(body[0].audit.owner.login, "bob");
+        assert.ok(!text.includes(password));
+      });
+    });
+
+    describe("content type", () => {
+      const post = (contentType) =>
+        fetch(`${testUrl}/HardeningPost`, {
+          method: "POST",
+          headers: { "Content-Type": contentType },
+          body: JSON.stringify({ title: "Boat" }),
+        });
+
+      [
+        "text/plain; application/json",
+        "text/plain;charset=application/json",
+        "application/jsonp",
+        "xapplication/json",
+      ].forEach((contentType) => {
+        it(`POST /HardeningPost 400 - refuses ${contentType}`, async () => {
+          const response = await post(contentType);
+
+          assert.equal(response.status, 400);
+          assert.equal(await Post.countDocuments({ title: "Boat" }), 0);
+        });
+      });
+
+      ["application/json", "Application/JSON; charset=utf-8"].forEach(
+        (contentType) => {
+          it(`POST /HardeningPost 201 - accepts ${contentType}`, async () => {
+            const response = await post(contentType);
+
+            assert.equal(response.status, 201);
+          });
+        }
+      );
+    });
+
+    describe("errors", () => {
+      it("GET /DeniedTenant 400 - only sends the name and message of an error", async () => {
+        const { status, text, body } = await get("DeniedTenant");
+
+        assert.equal(status, 400);
+        assert.deepEqual(body, { name: "Error", message: "denied" });
+        assert.ok(!text.includes(token));
+      });
+    });
+
+    describe("query cost", () => {
+      const nested = (depth) =>
+        depth === 0
+          ? undefined
+          : { path: "owner", populate: nested(depth - 1) };
+
+      it("GET /HardeningPost 200 - populates 10 levels deep", async () => {
+        const { status } = await get(
+          `HardeningPost?populate=${encodeURIComponent(
+            JSON.stringify(nested(10))
+          )}`
+        );
+
+        assert.equal(status, 200);
+      });
+
+      it("GET /HardeningPost 400 - does not populate 11 levels deep", async () => {
+        const { status } = await get(
+          `HardeningPost?populate=${encodeURIComponent(
+            JSON.stringify(nested(11))
+          )}`
+        );
+
+        assert.equal(status, 400);
+      });
+
+      describe("maxTimeMS", () => {
+        let id;
+
+        beforeEach(async () => {
+          id = (await Post.findOne({ title: "Sled" }))._id;
+          timeLimits.length = 0;
+        });
+
+        const assertLimited = (names) => {
+          assert.deepEqual(
+            timeLimits.map(([name]) => name).sort(),
+            names.sort()
+          );
+          timeLimits.forEach(([name, maxTimeMS]) =>
+            assert.equal(maxTimeMS, 5000, name)
+          );
+        };
+
+        it("GET /HardeningPost - sets no limit without the option", async () => {
+          await get("HardeningPost?populate=owner");
+
+          assert.deepEqual(timeLimits.map(([, maxTimeMS]) => maxTimeMS), [
+            undefined,
+            undefined,
+          ]);
+        });
+
+        it("GET /TimedPost - limits the query", async () => {
+          const { status } = await get("TimedPost");
+
+          assert.equal(status, 200);
+          assertLimited(["post"]);
+        });
+
+        it("GET /TimedPost?populate= - limits the populate queries at every level", async () => {
+          const populate = JSON.stringify({
+            path: "owner",
+            populate: { path: "account" },
+          });
+
+          const { status, body } = await get(
+            `TimedPost?populate=${encodeURIComponent(
+              populate
+            )}&query=${encodeURIComponent(JSON.stringify({ title: "Sled" }))}`
+          );
+
+          assert.equal(status, 200);
+          assert.equal(body[0].owner.account.login, "bob");
+          assertLimited(["post", "owner"]);
+        });
+
+        it("GET /TimedPost/:id - limits the query", async () => {
+          const { status } = await get(`TimedPost/${id}?populate=owner`);
+
+          assert.equal(status, 200);
+          assertLimited(["post", "owner"]);
+        });
+
+        ["TimedPost", "TimedDocumentPost"].forEach((name) => {
+          it(`PATCH /${name}/:id - limits the query`, async () => {
+            const response = await fetch(`${testUrl}/${name}/${id}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ title: "Sledge" }),
+            });
+
+            assert.equal(response.status, 200);
+            assertLimited(["post"]);
+          });
+
+          it(`DELETE /${name}/:id - limits the query`, async () => {
+            const response = await fetch(`${testUrl}/${name}/${id}`, {
+              method: "DELETE",
+            });
+
+            assert.equal(response.status, 204);
+            assertLimited(["post"]);
+          });
+        });
       });
     });
 

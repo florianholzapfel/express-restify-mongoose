@@ -14,7 +14,12 @@ export function getEnsureContentTypeHandler(
       return errorHandler(new Error("missing_content_type"), req, res, next);
     }
 
-    if (!contentType.includes("application/json")) {
+    // The media type itself is compared, not the whole header: a browser
+    // sends `text/plain; application/json` across origins without a
+    // preflight request, and that contains "application/json" too
+    const mediaType = contentType.split(";")[0].trim().toLowerCase();
+
+    if (!/^application\/(?:[\w.-]+\+)?json$/.test(mediaType)) {
       return errorHandler(new Error("invalid_content_type"), req, res, next);
     }
 

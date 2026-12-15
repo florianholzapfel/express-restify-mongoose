@@ -2,17 +2,6 @@ import { ErrorRequestHandler } from "express";
 import mongoose from "mongoose";
 import { serializeError } from "serialize-error";
 
-// Properties that hold an underlying error (mongoose's `CastError.reason`,
-// `Error.cause`) or a stack trace. They describe the server, not the request,
-// so they never go to the client.
-const INTERNAL_KEYS = ["stack", "reason", "cause"];
-
-function stripInternals(serializedErr: Record<string, unknown>) {
-  for (const key of INTERNAL_KEYS) {
-    delete serializedErr[key];
-  }
-}
-
 // Whether a stack is emitted for a nested error depends on the version of
 // serialize-error, so remove any that is left, at any depth.
 function stripStacks(value: unknown, seen = new WeakSet<object>()) {
@@ -73,23 +62,93 @@ function serializeDatabaseError(err: Record<string, unknown>) {
   return body;
 }
 
+// The errors mongoose raises for a request: a document that does not validate,
+// a value that can not be cast. Told by their name as well, for the same
+// reason as database errors.
+const MONGOOSE_ERROR_NAMES = new Set([
+  "ValidationError",
+  "ValidatorError",
+  "CastError",
+  "VersionError",
+]);
+
+function isMongooseError(err: unknown) {
+  if (err instanceof mongoose.Error) {
+    return true;
+  }
+
+  const name = (err as { name?: unknown } | null)?.name;
+
+  return typeof name === "string" && MONGOOSE_ERROR_NAMES.has(name);
+}
+
+// What a mongoose error says about the request, next to its name and message
+const MONGOOSE_ERROR_KEYS = [
+  "_message",
+  "kind",
+  "path",
+  "value",
+  "stringValue",
+  "valueType",
+  "properties",
+  "version",
+  "modifiedPaths",
+];
+
+function pick(source: Record<string, unknown>, keys: string[]) {
+  const body: Record<string, unknown> = {};
+
+  for (const key of keys) {
+    if (source[key] !== undefined) {
+      body[key] = source[key];
+    }
+  }
+
+  return body;
+}
+
+// Any other error only keeps its name and message. An error rejected by
+// `access` or a middleware can carry anything: an HTTP client attaches the
+// request it made, with its headers, to the errors it throws.
+function serializeOtherError(err: unknown, serializedErr: unknown) {
+  if (typeof serializedErr !== "object" || serializedErr === null) {
+    return serializedErr;
+  }
+
+  const source = serializedErr as Record<string, unknown>;
+  const body = pick(source, ["name", "message"]);
+
+  if (!isMongooseError(err)) {
+    return body;
+  }
+
+  Object.assign(body, pick(source, MONGOOSE_ERROR_KEYS));
+
+  if (typeof source.errors === "object" && source.errors !== null) {
+    const errors: Record<string, unknown> = {};
+
+    for (const [key, nested] of Object.entries(source.errors)) {
+      errors[key] =
+        typeof nested === "object" && nested !== null
+          ? pick(nested as Record<string, unknown>, [
+              "name",
+              "message",
+              ...MONGOOSE_ERROR_KEYS,
+            ])
+          : nested;
+    }
+
+    body.errors = errors;
+  }
+
+  return body;
+}
+
 export function getOnErrorHandler(isExpress: boolean) {
   const fn: ErrorRequestHandler = function onError(err, req, res) {
     const serializedErr = isDatabaseError(err)
       ? serializeDatabaseError(serializeError(err))
-      : serializeError(err);
-
-    stripInternals(serializedErr);
-
-    if (serializedErr.errors) {
-      for (const key in serializedErr.errors) {
-        const nested = serializedErr.errors[key];
-
-        if (typeof nested === "object" && nested !== null) {
-          stripInternals(nested);
-        }
-      }
-    }
+      : serializeOtherError(err, serializeError(err));
 
     stripStacks(serializedErr);
 

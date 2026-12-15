@@ -28,51 +28,43 @@ function toModelName(ref: unknown): string | undefined {
 export function detective(model: mongoose.Model<unknown>, path: string) {
   const keys = path.split(".");
   let schema = model.schema;
-  let schemaPath = "";
+  // The path below `schema`: it starts again in each subdocument schema
+  let relativePath = "";
 
   for (let i = 0, length = keys.length; i < length; i++) {
-    if (schemaPath.length > 0) {
-      schemaPath += ".";
-    }
+    relativePath = relativePath ? `${relativePath}.${keys[i]}` : keys[i];
 
-    schemaPath += keys[i];
+    const subSchema = schema.path(relativePath)?.schema;
 
-    if (schema.path(schemaPath) && schema.path(schemaPath).schema) {
-      // @ts-expect-error this is fine 🐶🔥
-      schema = schema.path(schemaPath).schema;
+    if (subSchema && i < length - 1) {
+      schema = subSchema;
+      relativePath = "";
     }
   }
 
-  if (!schema) {
-    return;
-  }
+  // Looked up by its whole path below the schema. By its last key alone,
+  // `audit.owner` was taken for a top-level `owner`, and its documents were
+  // filtered with the fields of the model that one refers to.
+  const schemaType = schema.path(relativePath) as
+    | {
+        caster?: { options?: { ref?: unknown } };
+        options?: { ref?: unknown };
+      }
+    | undefined;
 
-  // @ts-expect-error this is fine 🐶🔥
-  schemaPath = schema.path(keys[keys.length - 1]) || schema.path(schemaPath);
-
-  if (!schemaPath) {
+  if (!schemaType) {
     // A populate virtual is not a path of the schema, it names its model in
     // its own options
-    const virtual =
-      schema.virtualpath(keys[keys.length - 1]) || schema.virtualpath(path);
+    const virtual = schema.virtualpath(relativePath) as {
+      options?: { ref?: unknown };
+    } | null;
 
-    if (virtual) {
-      // @ts-expect-error this is fine 🐶🔥
-      return toModelName(virtual.options?.ref);
-    }
+    return virtual ? toModelName(virtual.options?.ref) : undefined;
   }
 
-  if (!schemaPath && (!model || !model.discriminators)) {
-    return;
+  if (schemaType.caster && schemaType.caster.options) {
+    return toModelName(schemaType.caster.options.ref);
   }
 
-  // @ts-expect-error this is fine 🐶🔥
-  if (schemaPath.caster && schemaPath.caster.options) {
-    // @ts-expect-error this is fine 🐶🔥
-    return toModelName(schemaPath.caster.options.ref);
-    // @ts-expect-error this is fine 🐶🔥
-  } else if (schemaPath.options) {
-    // @ts-expect-error this is fine 🐶🔥
-    return toModelName(schemaPath.options.ref);
-  }
+  return toModelName(schemaType.options?.ref);
 }

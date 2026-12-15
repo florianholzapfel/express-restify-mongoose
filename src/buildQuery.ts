@@ -3,13 +3,18 @@ import { QueryOptions } from "./getQuerySchema.js";
 import { Options } from "./types";
 
 export function getBuildQuery(
-  options: Pick<Options, "lean" | "limit" | "readPreference">
+  options: Pick<Options, "lean" | "limit" | "maxTimeMS" | "readPreference">
 ) {
   return function buildQuery<T>(
     query: mongoose.Query<unknown, unknown>,
     queryOptions: QueryOptions | undefined
   ): Promise<T> {
     const promise = new Promise((resolve) => {
+      // Also without query options: the conditions of the route still run
+      if (options.maxTimeMS) {
+        query.maxTimeMS(options.maxTimeMS);
+      }
+
       if (!queryOptions) {
         return resolve(query);
       }

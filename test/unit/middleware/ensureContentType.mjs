@@ -55,6 +55,46 @@ describe("ensureContentType", () => {
     assert.equal(req.access, undefined);
   });
 
+  [
+    "text/plain; application/json",
+    "text/plain;charset=application/json",
+    "application/jsonp",
+    "xapplication/json",
+    "application/+json",
+  ].forEach((contentType) => {
+    it(`calls next with an error (${contentType})`, () => {
+      let req = {
+        erm: {},
+        headers: { "content-type": contentType },
+        params: {},
+      };
+
+      getEnsureContentTypeHandler({ onError })(req, {}, next);
+
+      sinon.assert.calledOnce(onError);
+      sinon.assert.notCalled(next);
+    });
+  });
+
+  [
+    "application/json; charset=utf-8",
+    "Application/JSON",
+    " application/json ;charset=utf-8",
+    "application/vnd.api+json",
+  ].forEach((contentType) => {
+    it(`calls next (${contentType})`, () => {
+      let req = {
+        headers: { "content-type": contentType },
+        params: {},
+      };
+
+      getEnsureContentTypeHandler({ onError })(req, {}, next);
+
+      sinon.assert.calledOnce(next);
+      sinon.assert.notCalled(onError);
+    });
+  });
+
   it("calls next", () => {
     let req = {
       headers: {

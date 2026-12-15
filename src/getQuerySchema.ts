@@ -121,6 +121,24 @@ const PopulateQueryOptionsSchema = z
   })
   .strict();
 
+// How many levels a populate can nest. Each level is a query of its own, and
+// without a bound the length of the URL is the only one.
+const MAX_POPULATE_DEPTH = 10;
+
+function getPopulateDepth(populate: { populate?: unknown } | undefined) {
+  let depth = 0;
+
+  for (
+    let level = populate;
+    typeof level === "object" && level !== null;
+    level = level.populate as { populate?: unknown } | undefined
+  ) {
+    depth++;
+  }
+
+  return depth;
+}
+
 type PopulateOptions = {
   path: string;
   match?: Record<string, unknown> | undefined;
@@ -195,6 +213,17 @@ export function getQueryOptionsSchema({ allowRegex }: { allowRegex: boolean }) {
       // so they are a second injection channel that must be guarded like `query`.
       if (value.populate === undefined || typeof value.populate === "string") {
         return;
+      }
+
+      if (
+        value.populate.some(
+          (populate) => getPopulateDepth(populate) > MAX_POPULATE_DEPTH
+        )
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          message: "populate_too_deep",
+        });
       }
 
       try {

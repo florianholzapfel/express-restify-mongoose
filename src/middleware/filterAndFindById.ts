@@ -7,7 +7,7 @@ import { Options } from "../types";
 export function getFilterAndFindByIdHandler(
   options: Pick<
     Options,
-    "contextFilter" | "idProperty" | "onError" | "readPreference"
+    "contextFilter" | "idProperty" | "maxTimeMS" | "onError" | "readPreference"
   >
 ) {
   const errorHandler = getErrorHandler(options);
@@ -23,13 +23,17 @@ export function getFilterAndFindByIdHandler(
     }
 
     options.contextFilter(contextModel, req, (filteredContext) => {
-      filteredContext
-        .findOne()
-        .and([
-          {
-            [options.idProperty]: req.params.id,
-          },
-        ])
+      const query = filteredContext.findOne().and([
+        {
+          [options.idProperty]: req.params.id,
+        },
+      ]);
+
+      if (options.maxTimeMS) {
+        query.maxTimeMS(options.maxTimeMS);
+      }
+
+      query
         .lean(false)
         .read(options.readPreference || "p")
         .exec()
