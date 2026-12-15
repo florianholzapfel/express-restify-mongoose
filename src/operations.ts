@@ -198,14 +198,19 @@ export function operations(
             return errorHandler(new Error(STATUS_CODES[404]), req, res, next);
           }
 
-          for (const prop in item) {
-            item[prop] =
-              typeof item[prop] === "object" && prop !== "_id"
+          // With `lean: false` the item is a document. Its own enumerable
+          // properties are its internals, which must not be assigned to.
+          const shallow: Record<string, unknown> =
+            typeof item.toObject === "function" ? item.toObject() : item;
+
+          for (const prop of Object.keys(shallow)) {
+            shallow[prop] =
+              typeof shallow[prop] === "object" && prop !== "_id"
                 ? true
-                : item[prop];
+                : shallow[prop];
           }
 
-          req.erm.result = item;
+          req.erm.result = shallow;
           req.erm.statusCode = 200;
 
           next();
