@@ -296,6 +296,20 @@ export default function (createFn, setup, dismantle) {
           findOneAndRemove: false,
         });
 
+        // A filter that answers later, after a lookup for example
+        serve(app, Patient, {
+          ...options,
+          name: "LaterPatient",
+          contextFilter: (model, req, done) => setImmediate(() => done(model)),
+        });
+
+        // ... and one that then answers with nothing to query
+        serve(app, Patient, {
+          ...options,
+          name: "LostPatient",
+          contextFilter: (model, req, done) => setImmediate(() => done()),
+        });
+
         server = app.listen(testPort, done);
       });
     });
@@ -1036,6 +1050,62 @@ export default function (createFn, setup, dismantle) {
 
         assert.equal(patient.visits[0].kind, "Checkup");
         assert.equal(patient.visits[0].note, undefined);
+      });
+    });
+
+    describe("a contextFilter that answers later", () => {
+      // More levels than the stack has room for when mongoose copies the
+      // update, less than the parser of the body refuses
+      const deep = `{"bag":${"[".repeat(9000)}${"]".repeat(9000)}}`;
+
+      it("PATCH /LaterPatient/:id 400 - answers a body that is nested too deeply", async () => {
+        const { _id } = await Patient.findOne({ name: "Pat" });
+
+        const { status, body } = await send(
+          "PATCH",
+          `LaterPatient/${_id}`,
+          deep,
+          { "x-access": "private" }
+        );
+
+        assert.equal(status, 400);
+        assert.equal(body.name, "RangeError");
+      });
+
+      it("PATCH /LaterPatient/:id 200 - updates", async () => {
+        const { _id } = await Patient.findOne({ name: "Pat" });
+
+        const { status } = await send("PATCH", `LaterPatient/${_id}`, {
+          name: "Pam",
+        });
+
+        assert.equal(status, 200);
+        assert.equal((await Patient.findById(_id)).name, "Pam");
+      });
+
+      // Each of them queries in the callback of the filter
+      [
+        ["GET", "LostPatient"],
+        ["GET", "LostPatient/count"],
+        ["GET", "LostPatient/:id"],
+        ["GET", "LostPatient/:id/shallow"],
+        ["PATCH", "LostPatient/:id"],
+        ["DELETE", "LostPatient"],
+        ["DELETE", "LostPatient/:id"],
+      ].forEach(([method, path]) => {
+        it(`${method} /${path} 400 - answers when the callback throws`, async () => {
+          const { _id } = await Patient.findOne({ name: "Pat" });
+
+          const { status, body } = await send(
+            method,
+            path.replace(":id", _id),
+            method === "PATCH" ? { name: "Pam" } : undefined
+          );
+
+          assert.equal(status, 400);
+          assert.equal(body.name, "TypeError");
+          assert.equal(await Patient.countDocuments(), 1);
+        });
       });
     });
   });

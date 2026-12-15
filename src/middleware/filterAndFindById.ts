@@ -1,6 +1,7 @@
 import { RequestHandler } from "express";
 import { STATUS_CODES } from "http";
 import mongoose from "mongoose";
+import { getApplyContextFilter } from "../applyContextFilter.js";
 import { getErrorHandler } from "../errorHandler.js";
 import { Options } from "../types";
 
@@ -11,6 +12,7 @@ export function getFilterAndFindByIdHandler(
   >
 ) {
   const errorHandler = getErrorHandler(options);
+  const applyContextFilter = getApplyContextFilter(options);
 
   const fn: RequestHandler = function filterAndFindById(req, res, next) {
     const contextModel = req.erm.model;
@@ -22,7 +24,7 @@ export function getFilterAndFindByIdHandler(
       return next();
     }
 
-    options.contextFilter(contextModel, req, (filteredContext) => {
+    applyContextFilter(contextModel, req, res, next, (filteredContext) => {
       const query = filteredContext.findOne().and([
         {
           [options.idProperty]: req.params.id,
