@@ -225,6 +225,35 @@ describe("buildQuery", () => {
         assert.equal(result, query);
       });
     });
+
+    it("passes the words for a direction on", () => {
+      let queryOptions = {
+        sort: { foo: "desc", bar: "ascending" },
+      };
+
+      return getBuildQuery({})(query, queryOptions).then(() => {
+        sinon.assert.calledOnce(query.sort);
+        sinon.assert.calledWithExactly(query.sort, {
+          foo: "desc",
+          bar: "ascending",
+        });
+      });
+    });
+
+    it("converts the numbers a query string holds as strings", () => {
+      let queryOptions = {
+        sort: { foo: "-1", bar: "1", baz: -1 },
+      };
+
+      return getBuildQuery({})(query, queryOptions).then(() => {
+        sinon.assert.calledOnce(query.sort);
+        sinon.assert.calledWithExactly(query.sort, {
+          foo: -1,
+          bar: 1,
+          baz: -1,
+        });
+      });
+    });
   });
 
   describe("select", () => {

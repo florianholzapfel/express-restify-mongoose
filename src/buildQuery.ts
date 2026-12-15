@@ -52,12 +52,17 @@ export function getBuildQuery(
       }
 
       if (queryOptions.sort) {
-        // Necessary to support Mongoose 8
-        if (typeof queryOptions.sort === 'object') {
-          Object.keys(queryOptions.sort).forEach(key => {
-              // @ts-expect-error this is fine 🐶🔥
-              queryOptions.sort[key] = Number(queryOptions.sort[key]);
-          });
+        if (typeof queryOptions.sort === "object") {
+          const sort: Record<string, string | number> = queryOptions.sort;
+
+          // `sort[name]=-1` arrives as the string "-1", which mongoose 8 does
+          // not take. The words (`asc`, `desc`, ...) are passed on as they
+          // are: mongoose takes them, and as a number they would be NaN.
+          for (const [key, value] of Object.entries(sort)) {
+            if (value === "1" || value === "-1") {
+              sort[key] = Number(value);
+            }
+          }
         }
         // @ts-expect-error this is fine 🐶🔥
         query.sort(queryOptions.sort);
