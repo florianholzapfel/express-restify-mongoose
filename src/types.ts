@@ -75,6 +75,8 @@ export type Options = {
   postProcess?: (req: Request, res: Response) => void;
   onError: ErrorRequestHandler;
   modelFactory?: {
-    getModel: (req: Request) => mongoose.Model<unknown>;
+    getModel: (
+      req: Request
+    ) => mongoose.Model<unknown> | Promise<mongoose.Model<unknown>>;
   };
 };
