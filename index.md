@@ -208,6 +208,7 @@ const uri = restify.serve(router, model[, options])
 - [private](#private)
 - [protected](#protected)
 - [lean](#lean)
+- [updateOperators](#updateoperators)
 - [findOneAndUpdate](#findoneandupdate)
 - [findOneAndRemove](#findoneandremove)
 - [preMiddleware](#premiddleware)
@@ -356,6 +357,51 @@ new Schema({
 <span class="label label-primary" title="type">boolean</span><span class="label label-success" title="default">true</span>
 
 Whether or not mongoose should use `.lean()` to convert results to plain old JavaScript objects. This is bad for performance, but allows returning virtuals, getters and setters.
+
+#### updateOperators
+<span class="label label-primary" title="type">array</span><span class="label label-success" title="default">[]</span>
+
+The [update operators](https://www.mongodb.com/docs/manual/reference/operator/update/) `PATCH /Model/:id` accepts. By default there are none: the body of a request is a document, and its fields are set.
+
+| Operator | What it does |
+|---|---|
+| `$set` | Sets fields, as a body without operators does |
+| `$unset` | Removes fields |
+| `$inc` | Adds to a number |
+| `$push` | Adds a value to an array, or the values of `$each` |
+| `$addToSet` | Adds a value to an array unless it is there, or the values of `$each` |
+| `$pull` | Removes the elements of an array that are equal to a value, that are in the list of `$in`, or whose keys are equal to values |
+{: .table}
+
+A body is either a document or made of operators. A request is answered with `400` and the message `invalid_update_operators` when its body mixes both, uses an operator that is not in the option, uses another modifier or query operator than those above, or when it is a `POST` or `PUT`.
+
+[private](#private) and [protected](#protected) fields are left out as they are from a document:
+
+- A path that writes such a field is left out, and so are the fields of an element that `$push` adds.
+- `$unset` and `$inc` leave out a parent of such a field as well.
+- `$addToSet` does not add to an array whose elements have such a field.
+- A condition of `$pull` on such a field is answered with `400`.
+
+`$inc` is not checked by [runValidators](#runvalidators), a `min` or `max` of the schema does not hold for it.
+
+The option needs [findOneAndUpdate](#findoneandupdate).
+
+##### Example
+
+```js
+updateOperators: ['$unset', '$inc', '$addToSet', '$pull']
+```
+
+Request `PATCH /Customer/:id`:
+
+```js
+{
+  $unset: { comment: '' },
+  $inc: { visits: 1 },
+  $addToSet: { tags: { $each: ['new', 'vip'] } },
+  $pull: { purchases: { item: '5f1d7f3c2b1e4a0017a3c9d1' } }
+}
+```
 
 #### findOneAndUpdate
 <span class="label label-primary" title="type">boolean</span><span class="label label-success" title="default">true</span>
