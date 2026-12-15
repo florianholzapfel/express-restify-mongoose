@@ -67,7 +67,13 @@ export type Options = {
   allowRegex: boolean;
   runValidators: boolean;
   readPreference: ReadPreference;
-  totalCountHeader: boolean | string;
+  /**
+   * `true` sends the number of matching documents as `X-Total-Count` with
+   * `GET /Model`, a string names the header. A function decides per request:
+   * it is called once for each `GET /Model` and no count query is run when it
+   * returns `false`.
+   */
+  totalCountHeader: boolean | string | ((req: Request) => boolean | string);
   private: string[];
   protected: string[];
   lean: boolean;

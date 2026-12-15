@@ -346,6 +346,153 @@ export default function (createFn, setup, dismantle) {
     });
   });
 
+  describe("totalCountHeader - function (per request)", () => {
+    let app = createFn();
+    let server;
+    let totalCountHeader = sinon.spy((req) => {
+      if (req.headers["x-count"] === "none") {
+        return false;
+      }
+
+      return req.headers["x-count"] === "custom" ? "X-Custom-Count" : true;
+    });
+    let countDocuments;
+
+    before((done) => {
+      setup((err) => {
+        if (err) {
+          return done(err);
+        }
+
+        serve(app, db.models.Customer, {
+          totalCountHeader,
+          restify: app.isRestify,
+        });
+
+        db.models.Customer.create([
+          {
+            name: "Bob",
+          },
+          {
+            name: "John",
+          },
+          {
+            name: "Mike",
+          },
+        ])
+          .then(() => {
+            server = app.listen(testPort, done);
+          })
+          .catch(done);
+      });
+    });
+
+    beforeEach(() => {
+      totalCountHeader.resetHistory();
+      countDocuments = sinon.spy(db.models.Customer, "countDocuments");
+    });
+
+    afterEach(() => {
+      countDocuments.restore();
+    });
+
+    after((done) => {
+      dismantle(app, server, done);
+    });
+
+    it("GET /Customer?limit=1 200 - true sends the default header", (done) => {
+      request.get(
+        {
+          url: `${testUrl}/api/v1/Customer`,
+          qs: {
+            limit: 1,
+          },
+          json: true,
+        },
+        (err, res, body) => {
+          assert.ok(!err);
+          assert.equal(res.statusCode, 200);
+          assert.equal(res.headers["x-total-count"], 3);
+          assert.equal(body.length, 1);
+          sinon.assert.calledOnce(totalCountHeader);
+          sinon.assert.calledOnce(countDocuments);
+          done();
+        }
+      );
+    });
+
+    it("GET /Customer?limit=1 200 - a string names the header", (done) => {
+      request.get(
+        {
+          url: `${testUrl}/api/v1/Customer`,
+          qs: {
+            limit: 1,
+          },
+          headers: {
+            "x-count": "custom",
+          },
+          json: true,
+        },
+        (err, res, body) => {
+          assert.ok(!err);
+          assert.equal(res.statusCode, 200);
+          assert.equal(res.headers["x-custom-count"], 3);
+          assert.equal(res.headers["x-total-count"], undefined);
+          assert.equal(body.length, 1);
+          sinon.assert.calledOnce(totalCountHeader);
+          sinon.assert.calledOnce(countDocuments);
+          done();
+        }
+      );
+    });
+
+    it("GET /Customer?limit=1 200 - false runs no count query", (done) => {
+      request.get(
+        {
+          url: `${testUrl}/api/v1/Customer`,
+          qs: {
+            limit: 1,
+          },
+          headers: {
+            "x-count": "none",
+          },
+          json: true,
+        },
+        (err, res, body) => {
+          assert.ok(!err);
+          assert.equal(res.statusCode, 200);
+          assert.equal(res.headers["x-total-count"], undefined);
+          assert.equal(res.headers["x-custom-count"], undefined);
+          assert.equal(body.length, 1);
+          sinon.assert.calledOnce(totalCountHeader);
+          sinon.assert.notCalled(countDocuments);
+          done();
+        }
+      );
+    });
+
+    it("GET /Customer?distinct=name 200 - is not called for distinct", (done) => {
+      request.get(
+        {
+          url: `${testUrl}/api/v1/Customer`,
+          qs: {
+            distinct: "name",
+          },
+          json: true,
+        },
+        (err, res, body) => {
+          assert.ok(!err);
+          assert.equal(res.statusCode, 200);
+          assert.equal(res.headers["x-total-count"], undefined);
+          assert.equal(body.length, 3);
+          sinon.assert.notCalled(totalCountHeader);
+          sinon.assert.notCalled(countDocuments);
+          done();
+        }
+      );
+    });
+  });
+
   describe("limit", () => {
     let app = createFn();
     let server;

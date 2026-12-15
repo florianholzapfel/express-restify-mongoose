@@ -2,7 +2,18 @@
 
 ### Unreleased
 
-- **feature:** new option `methods`, the routes `serve` registers for a model. A route that is left out does not exist: the request is answered by the application, with `404` on express, instead of by a middleware of the route. By default all routes are registered, as before.
+- `totalCountHeader` can be a function, to decide for each request whether the total count is sent. It is called with the request, once for each `GET /Model`, and returns what the option accepts otherwise: `true` for `X-Total-Count`, a string to name the header, `false` to send none. With `false` the count query is not run, which is what it is for: the count of a large collection can cost more than the page that is read.
+
+  ```js
+  serve(app, Customer, {
+    // No count for requests that do not filter
+    totalCountHeader: (req) => Boolean(req.erm.query?.query),
+  });
+  ```
+
+  The function is not called for `distinct` queries, which never send a count.
+
+- new option `methods`, the routes `serve` registers for a model. A route that is left out does not exist: the request is answered by the application, with `404` on express, instead of by a middleware of the route. By default all routes are registered, as before.
   - the names are `get` (`GET /Model`), `getCount` (`GET /Model/count`), `getOne` (`GET /Model/:id`), `getShallow` (`GET /Model/:id/shallow`), `post` (`POST /Model`), `postOne` (`POST /Model/:id`), `put` (`PUT /Model/:id`), `patch` (`PATCH /Model/:id`), `delete` (`DELETE /Model`) and `deleteOne` (`DELETE /Model/:id`). `serve(app, Customer, { methods: ["get", "getCount", "getOne"] })` serves a model read-only.
   - `serve` throws on a name it does not know, a name with a typo would otherwise leave out a route unnoticed. The order of the names does not matter.
   - without `getCount`, `GET /Model/count` is a request for the document with the id `count` if `getOne` is registered.

@@ -351,6 +351,8 @@ declare global {
         result?: Record<string, unknown> | Record<string, unknown>[];
         statusCode?: number;
         totalCount?: number;
+        /** The header `totalCount` is sent in, set when `totalCountHeader` is a function */
+        totalCountHeader?: string;
       };
     }
   }
