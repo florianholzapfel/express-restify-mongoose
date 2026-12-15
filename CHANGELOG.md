@@ -1,6 +1,6 @@
 # Changelog
 
-### Unreleased
+### 9.1.0
 
 - **security:** with `modelFactory`, the private and protected fields of the model `getModel` returns are now excluded. Only those of the model passed to `serve` were known: when the returned model has other fields, the ones its schema marks with `access` were returned, could be used in `query`, `sort` and `distinct`, and were written from a request body. — CWE-200, CWE-915. [GHSA-f6jq-cpcv-c372]
   - the fields excluded on the route, with the `private` and `protected` options or by the schema of the served model, stay excluded whichever model is returned.
