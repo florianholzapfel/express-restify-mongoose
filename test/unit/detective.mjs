@@ -17,7 +17,19 @@ describe("detective", () => {
     dynamic: { type: Schema.Types.ObjectId, ref: () => "Customer" },
     subject: { type: Schema.Types.ObjectId, refPath: "subjectModel" },
     subjectModel: { type: String },
-    lines: [new Schema({ text: String })],
+    lines: [
+      new Schema({
+        text: String,
+        customer: { type: Schema.Types.ObjectId, ref: "LineCustomer" },
+        meta: {
+          customer: { type: Schema.Types.ObjectId, ref: "MetaCustomer" },
+        },
+      }),
+    ],
+    audit: {
+      customer: { type: Schema.Types.ObjectId, ref: "Auditor" },
+      products: [{ type: Schema.Types.ObjectId, ref: "AuditedProduct" }],
+    },
   });
 
   InvoiceSchema.virtual("reviewers", {
@@ -82,6 +94,37 @@ describe("detective", () => {
     const modelName = detective(mongoose.models.Invoice, "very.deep.ref");
 
     assert.equal(modelName, "Reference");
+  });
+
+  it("does not take a nested path for a top-level path with the same last key", () => {
+    assert.equal(
+      detective(mongoose.models.Invoice, "audit.customer"),
+      "Auditor"
+    );
+    assert.equal(
+      detective(mongoose.models.Invoice, "audit.products"),
+      "AuditedProduct"
+    );
+    assert.equal(detective(mongoose.models.Invoice, "audit.owner"), undefined);
+    assert.equal(
+      detective(mongoose.models.Invoice, "audit.reviewers"),
+      undefined
+    );
+  });
+
+  it("returns the referenced model name inside a subdocument", () => {
+    assert.equal(
+      detective(mongoose.models.Invoice, "lines.customer"),
+      "LineCustomer"
+    );
+    assert.equal(
+      detective(mongoose.models.Invoice, "lines.meta.customer"),
+      "MetaCustomer"
+    );
+  });
+
+  it("returns undefined for a subdocument path", () => {
+    assert.equal(detective(mongoose.models.Invoice, "lines"), undefined);
   });
 
   it("returns the model name when ref is a model", () => {

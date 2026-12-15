@@ -6,6 +6,7 @@ import accessTests from "./integration/access.mjs";
 import contextFilterTests from "./integration/contextFilter.mjs";
 import createTests from "./integration/create.mjs";
 import deleteTests from "./integration/delete.mjs";
+import hardeningTests from "./integration/hardening.mjs";
 import hookTests from "./integration/hooks.mjs";
 import middlewareTests from "./integration/middleware.mjs";
 import optionsTests from "./integration/options.mjs";
@@ -58,6 +59,7 @@ function runTests(createFn) {
     deleteTests(createFn, setup, dismantle);
     accessTests(createFn, setup, dismantle);
     contextFilterTests(createFn, setup, dismantle);
+    hardeningTests(createFn, setup, dismantle);
     hookTests(createFn, setup, dismantle);
     middlewareTests(createFn, setup, dismantle);
     optionsTests(createFn, setup, dismantle);

@@ -159,18 +159,87 @@ describe("onError", () => {
       assertNoStack(body);
     });
 
-    it("removes stacks at any depth", () => {
+    it("only sends the name and message of an error that is not from mongoose", () => {
       const err = new Error("An error occurred");
-      err.details = {
-        code: 42,
-        inner: [{ stack: "Error: x\n    at /srv/app/index.js:1:1", ok: true }],
-      };
+      err.config = { headers: { Authorization: "Bearer token" } };
+      err.code = "ERR_BAD_REQUEST";
+      err.path = "/srv/app/secrets.json";
+      err.errors = { inner: new Error("internal") };
 
       assert.deepEqual(sent(err), {
         message: "An error occurred",
         name: "Error",
-        details: { code: 42, inner: [{ ok: true }] },
       });
+    });
+
+    it("only sends the name and message of a thrown object", () => {
+      assert.deepEqual(sent({ message: "denied", token: "token" }), {
+        message: "denied",
+      });
+    });
+
+    it("sends what a validation error says about the request", () => {
+      const err = new mongoose.Error.ValidationError();
+      const nested = new mongoose.Error.ValidatorError({
+        message: "Path `name` is required.",
+        type: "required",
+        path: "name",
+      });
+      nested.internal = "internal";
+      err.addError("name", nested);
+      err.internal = "internal";
+
+      assert.deepEqual(sent(err), {
+        name: "ValidationError",
+        message: "Validation failed: name: Path `name` is required.",
+        _message: "Validation failed",
+        errors: {
+          name: {
+            name: "ValidatorError",
+            message: "Path `name` is required.",
+            kind: "required",
+            path: "name",
+            properties: {
+              message: "Path `name` is required.",
+              type: "required",
+              path: "name",
+            },
+          },
+        },
+      });
+    });
+
+    it("recognizes an error of another copy of mongoose by its name", () => {
+      const err = new Error("Cast to Number failed");
+      err.name = "CastError";
+      err.kind = "Number";
+      err.path = "age";
+      err.value = "abc";
+      err.internal = "internal";
+
+      assert.deepEqual(sent(err), {
+        name: "CastError",
+        message: "Cast to Number failed",
+        kind: "Number",
+        path: "age",
+        value: "abc",
+      });
+    });
+
+    it("removes stacks at any depth", () => {
+      const err = new mongoose.Error.ValidationError();
+      const nested = new mongoose.Error.ValidatorError({
+        message: "invalid",
+        type: "user defined",
+        path: "name",
+        value: [{ stack: "Error: x\n    at /srv/app/index.js:1:1", ok: true }],
+      });
+      err.addError("name", nested);
+
+      const body = sent(err);
+
+      assert.deepEqual(body.errors.name.value, [{ ok: true }]);
+      assertNoStack(body);
     });
   });
 

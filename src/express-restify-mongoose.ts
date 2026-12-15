@@ -1,6 +1,7 @@
 import { Application } from "express";
 import mongoose from "mongoose";
 import { deprecate } from "util";
+import { getErrorHandler } from "./errorHandler.js";
 import { getAccessHandler } from "./middleware/access.js";
 import { getEnsureContentTypeHandler } from "./middleware/ensureContentType.js";
 import { getFilterAndFindByIdHandler } from "./middleware/filterAndFindById.js";
@@ -63,17 +64,20 @@ export function serve(
 
   const schemaAccess = getSchemaAccess(model.schema);
 
-  serveOptions.private.push(...schemaAccess.private);
-  serveOptions.protected.push(...schemaAccess.protected);
+  // New arrays: the lists of the options, or of the defaults that all models
+  // share, are not written to
+  serveOptions.private = [...serveOptions.private, ...schemaAccess.private];
+  serveOptions.protected = [
+    ...serveOptions.protected,
+    ...schemaAccess.protected,
+  ];
 
-  filter.add(model, {
-    filteredKeys: {
-      private: serveOptions.private,
-      protected: serveOptions.protected,
-    },
-  });
-
-  const ops = operations(model, serveOptions, filter);
+  // The keys of this route. A model can be served on another route with
+  // other keys, see Filter.add.
+  const filteredKeys = {
+    private: serveOptions.private,
+    protected: serveOptions.protected,
+  };
 
   let uriItem = `${serveOptions.prefix}${serveOptions.version}/${serveOptions.name}`;
 
@@ -85,6 +89,16 @@ export function serve(
   const uriCount = uriItems + "/count";
   const uriShallow = uriItem + "/shallow";
 
+  filter.add(model, {
+    filteredKeys,
+    key: uriItems,
+    // Of the options: the default lets everything through
+    contextFilter: options.contextFilter,
+  });
+
+  const ops = operations(model, serveOptions, filter, filteredKeys);
+  const errorHandler = getErrorHandler(serveOptions);
+
   if (typeof app.delete === "undefined") {
     // @ts-expect-error restify
     app.delete = app.del;
@@ -93,11 +107,20 @@ export function serve(
   // @ts-expect-error restify
   const modelMiddleware = async (req, res, next) => {
     const getModel = serveOptions?.modelFactory?.getModel;
-    
-    req.erm = {
-      model: typeof getModel === 'function' ? await getModel(req) : model,
-    };
-    
+
+    req.erm = {};
+
+    try {
+      req.erm.model =
+        typeof getModel === "function" ? await getModel(req) : model;
+    } catch (err) {
+      // Without this the rejection of this async middleware is not handled
+      // by express 4 or restify, which ends the process
+      req.erm.statusCode = 500;
+
+      return errorHandler(err, req, res, next);
+    }
+
     next();
   };
 
@@ -115,7 +138,8 @@ export function serve(
   const prepareOutput = getPrepareOutputHandler(
     serveOptions,
     model.modelName,
-    filter
+    filter,
+    filteredKeys
   );
 
   app.get(

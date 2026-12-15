@@ -49,6 +49,7 @@ export type Options = {
   protected: string[];
   lean: boolean;
   limit?: number;
+  maxTimeMS?: number;
   findOneAndRemove: boolean;
   findOneAndUpdate: boolean;
   upsert: boolean;

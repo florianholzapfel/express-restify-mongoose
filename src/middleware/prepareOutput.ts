@@ -1,7 +1,7 @@
 import { RequestHandler } from "express";
 import { getErrorHandler } from "../errorHandler.js";
 import { Filter } from "../resource_filter.js";
-import { Options } from "../types";
+import { FilteredKeys, Options } from "../types";
 
 function isDefined<T>(arg: T | undefined): arg is T {
   return typeof arg !== "undefined";
@@ -21,7 +21,8 @@ export function getPrepareOutputHandler(
     | "totalCountHeader"
   >,
   modelName: string,
-  filter: Filter
+  filter: Filter,
+  filteredKeys?: FilteredKeys
 ) {
   const errorHandler = getErrorHandler(options);
 
@@ -67,6 +68,7 @@ export function getPrepareOutputHandler(
         req.erm.result = filter.filterObject(req.erm.result, {
           access: req.access,
           modelName,
+          filteredKeys,
           // @ts-expect-error this is fine 🐶🔥
           populate: req.erm.query?.populate,
         });

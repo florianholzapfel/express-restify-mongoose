@@ -56,6 +56,84 @@ describe("prepareQuery", () => {
     });
   });
 
+  describe("populate", () => {
+    const nested = (depth) =>
+      depth === 0 ? undefined : { path: "foo", populate: nested(depth - 1) };
+
+    it("accepts a populate that is 10 levels deep", () => {
+      let req = { query: { populate: JSON.stringify(nested(10)) } };
+
+      getPrepareQueryHandler(options)(req, {}, next);
+
+      sinon.assert.calledOnce(next);
+      sinon.assert.notCalled(options.onError);
+    });
+
+    it("rejects a populate that is 11 levels deep", () => {
+      let req = {
+        query: { populate: JSON.stringify([{ path: "bar" }, nested(11)]) },
+      };
+
+      getPrepareQueryHandler(options)(req, {}, next);
+
+      sinon.assert.calledOnce(options.onError);
+      sinon.assert.notCalled(next);
+    });
+
+    it("puts maxTimeMS on every level of a populate", () => {
+      let req = {
+        query: {
+          populate: JSON.stringify([
+            {
+              path: "foo",
+              options: { limit: 1 },
+              populate: { path: "bar" },
+            },
+            { path: "baz" },
+          ]),
+        },
+      };
+
+      getPrepareQueryHandler({ ...options, maxTimeMS: 500 })(req, {}, next);
+
+      assert.deepEqual(req.erm.query.populate, [
+        {
+          path: "foo",
+          options: { limit: 1, maxTimeMS: 500 },
+          populate: {
+            path: "bar",
+            options: { maxTimeMS: 500 },
+            strictPopulate: false,
+          },
+          strictPopulate: false,
+        },
+        { path: "baz", options: { maxTimeMS: 500 }, strictPopulate: false },
+      ]);
+      sinon.assert.calledOnce(next);
+    });
+
+    it("puts maxTimeMS on a populate given as a list of paths", () => {
+      let req = { query: { populate: "foo,bar" } };
+
+      getPrepareQueryHandler({ ...options, maxTimeMS: 500 })(req, {}, next);
+
+      assert.deepEqual(req.erm.query.populate, [
+        { path: "foo", options: { maxTimeMS: 500 }, strictPopulate: false },
+        { path: "bar", options: { maxTimeMS: 500 }, strictPopulate: false },
+      ]);
+    });
+
+    it("leaves a populate alone without maxTimeMS", () => {
+      let req = { query: { populate: "foo" } };
+
+      getPrepareQueryHandler(options)(req, {}, next);
+
+      assert.deepEqual(req.erm.query.populate, [
+        { path: "foo", strictPopulate: false },
+      ]);
+    });
+  });
+
   it("calls next when query is empty", () => {
     getPrepareQueryHandler(options)({}, {}, next);
 
