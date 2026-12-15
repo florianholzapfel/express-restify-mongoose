@@ -29,11 +29,28 @@ npm install express-restify-mongoose --save
 
 ## Contributing
 
-Found a bug or have a suggestion to make? Have a took at [issues or open a new one](https://github.com/florianholzapfel/express-restify-mongoose/issues).
+Found a bug or have a suggestion to make? Have a look at [issues or open a new one](https://github.com/florianholzapfel/express-restify-mongoose/issues).
 
 Found a security problem? Please read the [security policy](SECURITY.md) first. Advisories from accounts with an empty profile are closed without review.
 
-Everyone is welcome to contribute code by [creating a pull request](https://github.com/florianholzapfel/express-restify-mongoose/pulls), just make sure to follow [standard style](https://github.com/feross/standard).
+Everyone is welcome to contribute code by [creating a pull request](https://github.com/florianholzapfel/express-restify-mongoose/pulls). The code is checked with ESLint and formatted with [Prettier](https://prettier.io/), with its default options.
+
+### Development
+
+You need Node.js 22 or later, [Yarn](https://classic.yarnpkg.com/) 1.x and, for the integration tests, a running MongoDB.
+
+```sh
+yarn --frozen-lockfile
+yarn lint
+yarn tsc
+yarn build
+yarn test
+```
+
+- The tests import the compiled code from `dist/`: run `yarn build` again after a change in `src/`.
+- `yarn test:unit` needs no database.
+- `yarn test:express` and `yarn test:filter` connect to `mongodb://localhost/database`, or to the URI in the environment variable `MONGO_URL`.
+- `yarn test` runs all three.
 
 Many thanks to all [contributors](https://github.com/florianholzapfel/express-restify-mongoose/graphs/contributors)!
 
