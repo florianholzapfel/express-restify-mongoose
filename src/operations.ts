@@ -9,6 +9,12 @@ import { moredots } from "./moredots.js";
 import { getApplyPopulateContext } from "./populateContext.js";
 import { Filter } from "./resource_filter.js";
 import { FilteredKeys, Options } from "./types";
+import {
+  buildOperatorUpdate,
+  getUpdateOperators,
+  hasUpdateOperators,
+  INVALID_UPDATE_OPERATORS,
+} from "./updateOperators.js";
 
 export function operations(
   model: mongoose.Model<unknown>,
@@ -27,6 +33,7 @@ export function operations(
     | "totalCountHeader"
     | "upsert"
     | "updateDeep"
+    | "updateOperators"
   >,
   filter: Filter,
   filteredKeys?: FilteredKeys
@@ -35,6 +42,7 @@ export function operations(
   const errorHandler = getErrorHandler(options);
   const applyContextFilter = getApplyContextFilter(options);
   const applyPopulateContext = getApplyPopulateContext(filter, model.modelName);
+  const updateOperators = getUpdateOperators(options.updateOperators);
 
   function findById(filteredContext: mongoose.Model<unknown>, id: unknown) {
     const query = filteredContext.findOne().and([
@@ -359,19 +367,7 @@ export function operations(
       return errorHandler(new Error('Model is undefined.'), req, res, next);
     }
 
-    req.body = filter.filterBody(req.body || {}, {
-      access: req.access,
-      modelName: model.modelName,
-      filteredKeys,
-      // @ts-expect-error this is fine 🐶🔥
-      populate: req.erm.query?.populate,
-    });
-
-    delete req.body._id;
-
-    if (contextModel.schema.options.versionKey) {
-      delete req.body[contextModel.schema.options.versionKey];
-    }
+    const versionKey = contextModel.schema.options.versionKey;
 
     // The type of a path that holds one reference, or the type of the
     // elements of an array of references. Mongoose 6 names it ObjectID,
@@ -418,10 +414,73 @@ export function operations(
       return dst;
     }
 
-    let cleanBody = depopulate(req.body);
+    // What the fields a request sets go through: those of a body without
+    // operators, or of its $set
+    function filterSet(body: Record<string, unknown>) {
+      const filtered = filter.filterBody(body, {
+        access: req.access,
+        modelName: model.modelName,
+        filteredKeys,
+        // @ts-expect-error this is fine 🐶🔥
+        populate: req.erm.query?.populate,
+      }) as Record<string, unknown>;
 
-    if (options.updateDeep) { 
-      cleanBody = moredots(cleanBody);
+      delete filtered._id;
+
+      if (versionKey) {
+        delete filtered[versionKey];
+      }
+
+      return filtered;
+    }
+
+    function cleanSet(body: Record<string, unknown>) {
+      const cleanBody = depopulate(body);
+
+      return options.updateDeep ? moredots(cleanBody) : cleanBody;
+    }
+
+    let update: Record<string, unknown> | undefined;
+
+    // Without the option a body is a document, as it has always been: keys
+    // that start with $ are no paths of the schema and are not written
+    if (updateOperators.size > 0 && hasUpdateOperators(req.body)) {
+      // An operator can add to a value, a request with one is not
+      // idempotent as PUT is. POST /Model/:id is deprecated.
+      if (req.method !== "PATCH") {
+        return errorHandler(
+          new Error(INVALID_UPDATE_OPERATORS),
+          req,
+          res,
+          next
+        );
+      }
+
+      try {
+        update = buildOperatorUpdate(req.body, {
+          allowed: updateOperators,
+          filter,
+          scope: {
+            access: req.access,
+            modelName: model.modelName,
+            filteredKeys,
+          },
+          reserved: ["_id", ...(versionKey ? [versionKey] : [])],
+          prepareSet: (body) => cleanSet(filterSet(body)),
+        });
+      } catch (err) {
+        return errorHandler(err, req, res, next);
+      }
+
+      // What is written, as for a body without operators
+      req.body = update;
+    }
+
+    let cleanBody: Record<string, unknown> = {};
+
+    if (!update) {
+      req.body = filterSet(req.body || {});
+      cleanBody = cleanSet(req.body);
     }
 
     if (options.findOneAndUpdate) {
@@ -430,7 +489,7 @@ export function operations(
         findById(filteredContext, req.params.id)
           .findOneAndUpdate(
             {},
-            {
+            update ?? {
               $set: cleanBody,
             },
             {

@@ -2,6 +2,23 @@
 
 ### Unreleased
 
+- new option `updateOperators`, the update operators `PATCH /Model/:id` accepts: `$set`, `$unset`, `$inc`, `$push`, `$addToSet` and `$pull`. Without it, the default, a body is a document as before. [#224](https://github.com/florianholzapfel/express-restify-mongoose/issues/224)
+
+  ```js
+  serve(app, Customer, { updateOperators: ["$unset", "$inc", "$addToSet"] });
+
+  // PATCH /Customer/:id
+  // { "$unset": { "comment": "" }, "$inc": { "visits": 1 }, "$addToSet": { "tags": "new" } }
+  ```
+
+  - a body is either a document or made of operators. A body that mixes both, an operator that is not in the option and an operator on `POST` or `PUT /Model/:id` are answered with `400` and the message `invalid_update_operators`.
+  - private and protected fields are left out as they are from a document: a path that writes one, the fields of an element that `$push` and `$addToSet` add, and for `$unset` and `$inc` a parent of one as well. `_id` and the version key are not written.
+  - `$addToSet` does not add to an array whose elements have a private or protected field: the elements are compared as they are stored, and whether a value is added would tell what the field holds. `$pull` removes an element with such a field, as a document that sets the array does.
+  - `$push` and `$addToSet` take a value or `$each`, none of the other modifiers. The condition of `$pull` is a value, a list of values with `$in` or the keys of an element compared to values, no other query operator, and a condition on a private or protected field is answered with `400`.
+  - `$set` goes through what a document goes through, `updateDeep` included.
+  - `$inc` is not checked by `runValidators`: the validators of an update do not run for it, a `min` or `max` of the schema does not hold.
+  - the option needs `findOneAndUpdate`, `serve` throws without it and on an operator it does not know.
+
 - `totalCountHeader` can be a function, to decide for each request whether the total count is sent. It is called with the request, once for each `GET /Model`, and returns what the option accepts otherwise: `true` for `X-Total-Count`, a string to name the header, `false` to send none. With `false` the count query is not run, which is what it is for: the count of a large collection can cost more than the page that is read.
 
   ```js
@@ -23,6 +40,9 @@
   - the document is created without the required fields the request leaves out, with `runValidators` as well: the validators of an update only know the fields it sets.
   - it has no effect with `findOneAndUpdate: false`.
   - with a `contextFilter`, the document is created with the fields the filter compares for equality. A request for a document the filter hides is answered with `400` and the duplicate key error of the database.
+- **fix:** a sort object with `asc`, `desc`, `ascending` or `descending` as its direction now sorts: `sort={"name":"desc"}` or `sort[name]=desc`. The query schema accepted these words, but such a request was answered with `400`.
+- **fix:** an update whose body holds populated references keeps the plain ids of an array that mixes ids and populated documents, they were dropped, and accepts a populated reference below a nested path, which was answered with `400` or, with `findOneAndUpdate: false`, ignored. A `null` in an array of references no longer throws, it is stored as mongoose casts it.
+- **fix:** `GET /Model/:id/shallow` works on a route served with `lean: false`, it was answered with an error. On such a route the response includes the virtuals the schema asks for in `toObject`, like `GET /Model/:id`.
 - **security:** private and protected fields can no longer be written or read under the name of a mongoose alias. Request bodies, queries and responses were judged by the names of the fields alone, but mongoose applies the aliases of a schema when it builds a document. With `ssn: { type: String, alias: "social", access: "private" }`, `POST /Model` with `{ "social": "1" }` stored `ssn` for a request with public access. — CWE-915, CWE-200.
   - written: an alias is resolved wherever a schema can declare one, in the schema of the model, of a nested path, of a subdocument, of the subdocuments in an array and of a discriminator. `POST`, and `PATCH` and `PUT` on a route with `findOneAndUpdate: false`, wrote every such field, also at a position of an array (`purchases.0.num`). With `findOneAndUpdate: true`, the default, an update wrote those of the subdocuments in an array it replaced.
   - read: a document that is converted with virtuals, `toObject: { virtuals: true }` in the schema, has the value of a field once more under its alias. Such a document is returned by `POST`, `PATCH` and `PUT`, by every route with `lean: false`, and for a populated path of such a document. The alias was not removed: `PATCH /Model/:id` with an empty body returned the private fields of the document.

@@ -681,6 +681,22 @@ export class Filter {
   }
 
   /**
+   * Removes the keys that write an excluded key from a value that is written
+   * at `path`, the elements an update adds to an array for example.
+   */
+  filterWrittenValue(value: unknown, options: Scope, path: string): void {
+    const scope: Scope = {
+      access: options.access,
+      modelName: options.modelName,
+      filteredKeys: options.filteredKeys,
+    };
+
+    if (this.getExcluded(scope).length > 0) {
+      this.filterWrittenKeys(value, scope, `${path}.`);
+    }
+  }
+
+  /**
    * Removes excluded keys from the body of a create or update request.
    */
   filterBody(
