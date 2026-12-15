@@ -913,6 +913,182 @@ export default function (createFn, setup, dismantle) {
     });
   });
 
+  describe("methods", () => {
+    let app = createFn();
+    let server;
+    let customer;
+
+    before((done) => {
+      setup((err) => {
+        if (err) {
+          return done(err);
+        }
+
+        // getOne before getCount: the order of the option is not the order
+        // the routes are registered in
+        serve(app, db.models.Customer, {
+          methods: ["getOne", "getCount", "get"],
+          restify: app.isRestify,
+        });
+
+        db.models.Customer.create({
+          name: "Bob",
+        })
+          .then((createdCustomer) => {
+            customer = createdCustomer;
+            server = app.listen(testPort, done);
+          })
+          .catch(done);
+      });
+    });
+
+    after((done) => {
+      dismantle(app, server, done);
+    });
+
+    const notFound = () => (app.isRestify ? 405 : 404);
+
+    it("GET /Customer 200", (done) => {
+      request.get(
+        {
+          url: `${testUrl}/api/v1/Customer`,
+          json: true,
+        },
+        (err, res, body) => {
+          assert.ok(!err);
+          assert.equal(res.statusCode, 200);
+          assert.equal(body.length, 1);
+          done();
+        }
+      );
+    });
+
+    it("GET /Customer/count 200", (done) => {
+      request.get(
+        {
+          url: `${testUrl}/api/v1/Customer/count`,
+          json: true,
+        },
+        (err, res, body) => {
+          assert.ok(!err);
+          assert.equal(res.statusCode, 200);
+          assert.deepEqual(body, { count: 1 });
+          done();
+        }
+      );
+    });
+
+    it("GET /Customer/:id 200", (done) => {
+      request.get(
+        {
+          url: `${testUrl}/api/v1/Customer/${customer._id}`,
+          json: true,
+        },
+        (err, res, body) => {
+          assert.ok(!err);
+          assert.equal(res.statusCode, 200);
+          assert.equal(body.name, "Bob");
+          done();
+        }
+      );
+    });
+
+    it("GET /Customer/:id/shallow 404", (done) => {
+      request.get(
+        {
+          url: `${testUrl}/api/v1/Customer/${customer._id}/shallow`,
+        },
+        (err, res) => {
+          assert.ok(!err);
+          assert.equal(res.statusCode, 404);
+          done();
+        }
+      );
+    });
+
+    it("POST /Customer 404", (done) => {
+      request.post(
+        {
+          url: `${testUrl}/api/v1/Customer`,
+          json: {
+            name: "Alice",
+          },
+        },
+        (err, res) => {
+          assert.ok(!err);
+          assert.equal(res.statusCode, notFound());
+          done();
+        }
+      );
+    });
+
+    updateMethods.forEach((method) => {
+      it(`${method} /Customer/:id 404`, (done) => {
+        request(
+          {
+            method,
+            url: `${testUrl}/api/v1/Customer/${customer._id}`,
+            json: {
+              name: "Alice",
+            },
+          },
+          (err, res) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, notFound());
+            done();
+          }
+        );
+      });
+    });
+
+    it("DELETE /Customer 404", (done) => {
+      request.del(
+        {
+          url: `${testUrl}/api/v1/Customer`,
+        },
+        (err, res) => {
+          assert.ok(!err);
+          assert.equal(res.statusCode, notFound());
+          done();
+        }
+      );
+    });
+
+    it("DELETE /Customer/:id 404", (done) => {
+      request.del(
+        {
+          url: `${testUrl}/api/v1/Customer/${customer._id}`,
+        },
+        (err, res) => {
+          assert.ok(!err);
+          assert.equal(res.statusCode, notFound());
+          done();
+        }
+      );
+    });
+
+    it("leaves the documents as they are", async () => {
+      const customers = await db.models.Customer.find().lean();
+
+      assert.equal(customers.length, 1);
+      assert.equal(customers[0].name, "Bob");
+    });
+
+    it("throws on an unknown method", () => {
+      assert.throws(
+        () => serve(createFn(), db.models.Customer, { methods: ["getone"] }),
+        /unknown method "getone"/
+      );
+    });
+
+    it("throws when the option is not an array", () => {
+      assert.throws(
+        () => serve(createFn(), db.models.Customer, { methods: "get" }),
+        /must be an array/
+      );
+    });
+  });
+
   describe("allowRegex", () => {
     let app = createFn();
     let server;

@@ -13,7 +13,20 @@ import { getPrepareQueryHandler } from "./middleware/prepareQuery.js";
 import { operations } from "./operations.js";
 import { Filter } from "./resource_filter.js";
 import { getSchemaAccess } from "./schemaAccess.js";
-import { Access, Options } from "./types";
+import { Access, Method, Options } from "./types";
+
+const allMethods: readonly Method[] = [
+  "get",
+  "getCount",
+  "getOne",
+  "getShallow",
+  "post",
+  "postOne",
+  "put",
+  "patch",
+  "delete",
+  "deleteOne",
+];
 
 const defaultOptions: Omit<Options, "contextFilter" | "outputFn" | "onError"> =
   {
@@ -37,9 +50,32 @@ const defaultOptions: Omit<Options, "contextFilter" | "outputFn" | "onError"> =
     preUpdate: [],
     preDelete: [],
     updateDeep: true,
+    methods: [...allMethods],
   };
 
 const filter = new Filter();
+
+// The routes are registered in the order of the code below, whatever the
+// order of the option: /count has to come before /:id
+function getMethods(methods: unknown): Set<Method> {
+  if (!Array.isArray(methods)) {
+    throw new TypeError(
+      "express-restify-mongoose: the methods option must be an array"
+    );
+  }
+
+  for (const method of methods) {
+    if (!allMethods.includes(method)) {
+      throw new TypeError(
+        `express-restify-mongoose: unknown method "${method}" in the methods option, expected one of ${allMethods.join(
+          ", "
+        )}`
+      );
+    }
+  }
+
+  return new Set<Method>(methods);
+}
 
 export function serve(
   app: Application,
@@ -62,6 +98,8 @@ export function serve(
     ),
     ...options,
   };
+
+  const methods = getMethods(serveOptions.methods);
 
   const schemaAccess = getSchemaAccess(model.schema);
 
@@ -143,134 +181,160 @@ export function serve(
     filteredKeys
   );
 
-  app.get(
-    uriItems,
-    modelMiddleware,
-    prepareQuery,
-    serveOptions.preMiddleware,
-    serveOptions.preRead,
-    accessMiddleware,
-    ops.getItems,
-    prepareOutput
-  );
-
-  app.get(
-    uriCount,
-    modelMiddleware,
-    prepareQuery,
-    serveOptions.preMiddleware,
-    serveOptions.preRead,
-    accessMiddleware,
-    ops.getCount,
-    prepareOutput
-  );
-
-  app.get(
-    uriItem,
-    modelMiddleware,
-    prepareQuery,
-    serveOptions.preMiddleware,
-    serveOptions.preRead,
-    accessMiddleware,
-    ops.getItem,
-    prepareOutput
-  );
-
-  app.get(
-    uriShallow,
-    modelMiddleware,
-    prepareQuery,
-    serveOptions.preMiddleware,
-    serveOptions.preRead,
-    accessMiddleware,
-    ops.getShallow,
-    prepareOutput
-  );
-
-  app.post(
-    uriItems,
-    modelMiddleware,
-    prepareQuery,
-    ensureContentType,
-    serveOptions.preMiddleware,
-    serveOptions.preCreate,
-    accessMiddleware,
-    ops.createObject,
-    prepareOutput
-  );
-
-  app.post(
-    uriItem,
-    modelMiddleware,
-    deprecate(
+  if (methods.has("get")) {
+    app.get(
+      uriItems,
+      modelMiddleware,
       prepareQuery,
-      "express-restify-mongoose: in a future major version, the POST method to update resources will be removed. Use PATCH instead."
-    ),
-    ensureContentType,
-    serveOptions.preMiddleware,
-    serveOptions.findOneAndUpdate ? [] : filterAndFindById,
-    serveOptions.preUpdate,
-    accessMiddleware,
-    ops.modifyObject,
-    prepareOutput
-  );
+      serveOptions.preMiddleware,
+      serveOptions.preRead,
+      accessMiddleware,
+      ops.getItems,
+      prepareOutput
+    );
+  }
 
-  app.put(
-    uriItem,
-    modelMiddleware,
-    deprecate(
+  if (methods.has("getCount")) {
+    app.get(
+      uriCount,
+      modelMiddleware,
       prepareQuery,
-      "express-restify-mongoose: in a future major version, the PUT method will replace rather than update a resource. Use PATCH instead."
-    ),
-    ensureContentType,
-    serveOptions.preMiddleware,
-    serveOptions.findOneAndUpdate ? [] : filterAndFindById,
-    serveOptions.preUpdate,
-    accessMiddleware,
-    ops.modifyObject,
-    prepareOutput
-  );
+      serveOptions.preMiddleware,
+      serveOptions.preRead,
+      accessMiddleware,
+      ops.getCount,
+      prepareOutput
+    );
+  }
 
-  app.patch(
-    uriItem,
-    modelMiddleware,
-    prepareQuery,
-    ensureContentType,
-    serveOptions.preMiddleware,
-    serveOptions.findOneAndUpdate ? [] : filterAndFindById,
-    serveOptions.preUpdate,
-    accessMiddleware,
-    ops.modifyObject,
-    prepareOutput
-  );
+  if (methods.has("getOne")) {
+    app.get(
+      uriItem,
+      modelMiddleware,
+      prepareQuery,
+      serveOptions.preMiddleware,
+      serveOptions.preRead,
+      accessMiddleware,
+      ops.getItem,
+      prepareOutput
+    );
+  }
 
-  app.delete(
-    uriItems,
-    modelMiddleware,
-    prepareQuery,
-    serveOptions.preMiddleware,
-    serveOptions.preDelete,
-    // deleteItems takes a query, its access decides which keys it may filter by
-    accessMiddleware,
-    ops.deleteItems,
-    prepareOutput
-  );
+  if (methods.has("getShallow")) {
+    app.get(
+      uriShallow,
+      modelMiddleware,
+      prepareQuery,
+      serveOptions.preMiddleware,
+      serveOptions.preRead,
+      accessMiddleware,
+      ops.getShallow,
+      prepareOutput
+    );
+  }
 
-  app.delete(
-    uriItem,
-    modelMiddleware,
-    prepareQuery,
-    serveOptions.preMiddleware,
-    serveOptions.findOneAndRemove ? [] : filterAndFindById,
-    serveOptions.preDelete,
-    ops.deleteItem,
-    prepareOutput
-  );
+  if (methods.has("post")) {
+    app.post(
+      uriItems,
+      modelMiddleware,
+      prepareQuery,
+      ensureContentType,
+      serveOptions.preMiddleware,
+      serveOptions.preCreate,
+      accessMiddleware,
+      ops.createObject,
+      prepareOutput
+    );
+  }
+
+  if (methods.has("postOne")) {
+    app.post(
+      uriItem,
+      modelMiddleware,
+      deprecate(
+        prepareQuery,
+        "express-restify-mongoose: in a future major version, the POST method to update resources will be removed. Use PATCH instead."
+      ),
+      ensureContentType,
+      serveOptions.preMiddleware,
+      serveOptions.findOneAndUpdate ? [] : filterAndFindById,
+      serveOptions.preUpdate,
+      accessMiddleware,
+      ops.modifyObject,
+      prepareOutput
+    );
+  }
+
+  if (methods.has("put")) {
+    app.put(
+      uriItem,
+      modelMiddleware,
+      deprecate(
+        prepareQuery,
+        "express-restify-mongoose: in a future major version, the PUT method will replace rather than update a resource. Use PATCH instead."
+      ),
+      ensureContentType,
+      serveOptions.preMiddleware,
+      serveOptions.findOneAndUpdate ? [] : filterAndFindById,
+      serveOptions.preUpdate,
+      accessMiddleware,
+      ops.modifyObject,
+      prepareOutput
+    );
+  }
+
+  if (methods.has("patch")) {
+    app.patch(
+      uriItem,
+      modelMiddleware,
+      prepareQuery,
+      ensureContentType,
+      serveOptions.preMiddleware,
+      serveOptions.findOneAndUpdate ? [] : filterAndFindById,
+      serveOptions.preUpdate,
+      accessMiddleware,
+      ops.modifyObject,
+      prepareOutput
+    );
+  }
+
+  if (methods.has("delete")) {
+    app.delete(
+      uriItems,
+      modelMiddleware,
+      prepareQuery,
+      serveOptions.preMiddleware,
+      serveOptions.preDelete,
+      // deleteItems takes a query, its access decides which keys it may filter by
+      accessMiddleware,
+      ops.deleteItems,
+      prepareOutput
+    );
+  }
+
+  if (methods.has("deleteOne")) {
+    app.delete(
+      uriItem,
+      modelMiddleware,
+      prepareQuery,
+      serveOptions.preMiddleware,
+      serveOptions.findOneAndRemove ? [] : filterAndFindById,
+      serveOptions.preDelete,
+      ops.deleteItem,
+      prepareOutput
+    );
+  }
 
   return uriItems;
 }
 
-export type { Access, Options, OutputFn, ReadPreference } from "./types";
+export type {
+  Access,
+  Method,
+  Options,
+  OutputFn,
+  ReadPreference,
+} from "./types";
 export type { QueryOptions } from "./getQuerySchema.js";
 
 // What the middleware of this library sets on the request. Declared here,

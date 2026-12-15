@@ -35,6 +35,29 @@ export type ReadPreference =
   | "n"
   | "nearest";
 
+// The routes of a model:
+//   get         GET    /Model
+//   getCount    GET    /Model/count
+//   getOne      GET    /Model/:id
+//   getShallow  GET    /Model/:id/shallow
+//   post        POST   /Model
+//   postOne     POST   /Model/:id (deprecated, updates like PATCH)
+//   put         PUT    /Model/:id
+//   patch       PATCH  /Model/:id
+//   delete      DELETE /Model
+//   deleteOne   DELETE /Model/:id
+export type Method =
+  | "get"
+  | "getCount"
+  | "getOne"
+  | "getShallow"
+  | "post"
+  | "postOne"
+  | "put"
+  | "patch"
+  | "delete"
+  | "deleteOne";
+
 export type Options = {
   prefix: `/${string}`;
   version: `/v${number}`;
@@ -59,6 +82,7 @@ export type Options = {
   preUpdate: RequestHandler | RequestHandler[];
   preDelete: RequestHandler | RequestHandler[];
   updateDeep: boolean;
+  methods: Method[];
   access?: (req: Request) => Access | Promise<Access>;
   contextFilter: (
     model: mongoose.Model<unknown>,
