@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { QueryOptions } from "./getQuerySchema.js";
+import { QueryOptions, TextScore } from "./getQuerySchema.js";
 import { Options } from "./types";
 
 export function getBuildQuery(
@@ -53,7 +53,8 @@ export function getBuildQuery(
 
       if (queryOptions.sort) {
         if (typeof queryOptions.sort === "object") {
-          const sort: Record<string, string | number> = queryOptions.sort;
+          const sort: Record<string, string | number | TextScore> =
+            queryOptions.sort;
 
           // `sort[name]=-1` arrives as the string "-1", which mongoose 8 does
           // not take. The words (`asc`, `desc`, ...) are passed on as they

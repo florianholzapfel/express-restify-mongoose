@@ -19,6 +19,18 @@
   - `$inc` is not checked by `runValidators`: the validators of an update do not run for it, a `min` or `max` of the schema does not hold.
   - the option needs `findOneAndUpdate`, `serve` throws without it and on an operator it does not know.
 
+- `select` and `sort` accept the text score of a `$text` condition, to return the documents of a text search by relevance. [#286](https://github.com/florianholzapfel/express-restify-mongoose/issues/286)
+
+  ```
+  GET /Product?query={"$text":{"$search":"deli"}}&select={"score":{"$meta":"textScore"}}&sort={"score":{"$meta":"textScore"}}
+  ```
+
+  - in `select`, the score is returned under the name it is given, `score` here. With no field selected next to it, the documents are returned whole. In `sort`, it can be combined with directions: `sort={"score":{"$meta":"textScore"},"name":1}`.
+  - the value is `{"$meta":"textScore"}` and nothing else. Other values of `$meta`, expressions and other objects are answered with `400` and `invalid_json_query`, as before. The sort of a `populate` does not take it.
+  - a request with the score and without a `$text` condition is answered with `400`, the error of the database. This includes `GET /Model/:id`.
+  - the name of a private or protected field is no way around it: the score is not returned under such a name, and a sort under it is answered with `400` and `excluded_field_in_query`.
+  - a sort object can now mix the forms of a direction, `sort={"name":"desc","age":1}`, which was answered with `400`.
+
 - `totalCountHeader` can be a function, to decide for each request whether the total count is sent. It is called with the request, once for each `GET /Model`, and returns what the option accepts otherwise: `true` for `X-Total-Count`, a string to name the header, `false` to send none. With `false` the count query is not run, which is what it is for: the count of a large collection can cost more than the page that is read.
 
   ```js

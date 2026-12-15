@@ -61,6 +61,14 @@ function assertQueryIsSafe(
   }
 }
 
+// The relevance of a document for the `$text` condition of the query, the
+// one value of `select` and `sort` that is no number or direction. Nothing
+// else is accepted in its place: MongoDB evaluates other objects and strings
+// in a projection as expressions.
+const TextScoreSchema = z.object({ $meta: z.literal("textScore") }).strict();
+
+export type TextScore = z.infer<typeof TextScoreSchema>;
+
 const SelectSchema = z.preprocess((value) => {
   const fieldToRecord = (field: string) => {
     if (field.startsWith("-")) {
@@ -85,7 +93,7 @@ const SelectSchema = z.preprocess((value) => {
   }
 
   return value;
-}, z.record(z.string(), z.number().min(0).max(1)));
+}, z.record(z.string(), z.union([z.number().min(0).max(1), TextScoreSchema])));
 
 const SortSchema = z.preprocess((value) => {
   if (typeof value === "string" && value.startsWith("{")) {
@@ -94,6 +102,19 @@ const SortSchema = z.preprocess((value) => {
 
   return value;
 }, z.union([z.string(), z.record(z.string(), z.enum(["asc", "desc", "ascending", "descending", "-1", "1"])), z.record(z.string(), z.number().min(-1).max(1))]));
+
+// The sort of the query itself can order by the text score as well, next to
+// directions. The sort of a populate can not: its query has no `$text`.
+const QuerySortSchema = z.union([
+  SortSchema,
+  z.preprocess((value) => {
+    if (typeof value === "string" && value.startsWith("{")) {
+      return JSON.parse(value);
+    }
+
+    return value;
+  }, z.record(z.string(), z.union([z.enum(["asc", "desc", "ascending", "descending", "-1", "1"]), z.number().min(-1).max(1), TextScoreSchema]))),
+]);
 
 // Only whole numbers from zero up are accepted. The MongoDB driver reads a
 // negative limit as "one batch of that many documents", so `limit=-50` is not
@@ -203,7 +224,7 @@ export function getQueryOptionsSchema({ allowRegex }: { allowRegex: boolean }) {
       query: QuerySchema.optional(),
       populate: PopulateSchema.optional(),
       select: SelectSchema.optional(),
-      sort: SortSchema.optional(),
+      sort: QuerySortSchema.optional(),
       limit: LimitSkipSchema.optional(),
       skip: LimitSkipSchema.optional(),
       distinct: z.string().optional(),
@@ -273,9 +294,13 @@ export function getQueryOptionsSchema({ allowRegex }: { allowRegex: boolean }) {
                   }
                 }
 
-                // If other specific fields are selected, add the populated field
+                // If other specific fields are selected, add the populated
+                // field. The text score is no field: with nothing else
+                // selected, the documents are returned whole.
                 if (
-                  Object.keys(value.select).length > 0 &&
+                  Object.values(value.select).some(
+                    (v) => typeof v === "number"
+                  ) &&
                   !value.select[field]
                 ) {
                   value.select[field] = 1;
