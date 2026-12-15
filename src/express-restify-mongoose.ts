@@ -2,6 +2,7 @@ import { Application } from "express";
 import mongoose from "mongoose";
 import { deprecate } from "util";
 import { getErrorHandler } from "./errorHandler.js";
+import { QueryOptions } from "./getQuerySchema.js";
 import { getAccessHandler } from "./middleware/access.js";
 import { getEnsureContentTypeHandler } from "./middleware/ensureContentType.js";
 import { getFilterAndFindByIdHandler } from "./middleware/filterAndFindById.js";
@@ -12,7 +13,7 @@ import { getPrepareQueryHandler } from "./middleware/prepareQuery.js";
 import { operations } from "./operations.js";
 import { Filter } from "./resource_filter.js";
 import { getSchemaAccess } from "./schemaAccess.js";
-import { Options } from "./types";
+import { Access, Options } from "./types";
 
 const defaultOptions: Omit<Options, "contextFilter" | "outputFn" | "onError"> =
   {
@@ -267,4 +268,26 @@ export function serve(
   );
 
   return uriItems;
+}
+
+export type { Access, Options, OutputFn, ReadPreference } from "./types";
+export type { QueryOptions } from "./getQuerySchema.js";
+
+// What the middleware of this library sets on the request. Declared here,
+// in the entry point, so that it is part of the published declarations.
+declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
+  namespace Express {
+    interface Request {
+      access: Access;
+      erm: {
+        document?: mongoose.Document;
+        model?: mongoose.Model<unknown>;
+        query?: QueryOptions;
+        result?: Record<string, unknown> | Record<string, unknown>[];
+        statusCode?: number;
+        totalCount?: number;
+      };
+    }
+  }
 }
