@@ -23,6 +23,7 @@
     "sourceType": "module"
   },
   "plugins": ["@typescript-eslint"],
+  "root": true,
   "rules": {
     "@typescript-eslint/no-unused-vars": [
       "error",
