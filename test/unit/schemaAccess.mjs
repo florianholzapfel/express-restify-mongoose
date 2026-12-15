@@ -112,6 +112,32 @@ describe("getSchemaAccess", () => {
     });
   });
 
+  it("lists the paths of the discriminators of a path", () => {
+    const schema = new Schema({
+      events: [new Schema({ kind: String }, { discriminatorKey: "kind" })],
+      last: new Schema({ kind: String }, { discriminatorKey: "kind" }),
+    });
+
+    schema
+      .path("events")
+      .discriminator(
+        "Clicked",
+        new Schema({ element: { type: String, access: "private" } })
+      );
+
+    schema
+      .path("last")
+      .discriminator(
+        "Purchased",
+        new Schema({ price: { type: Number, access: "protected" } })
+      );
+
+    assert.deepEqual(getSchemaAccess(schema), {
+      private: ["events.element"],
+      protected: ["last.price"],
+    });
+  });
+
   it("ignores other values of access", () => {
     const schema = new Schema({
       name: { type: String, access: "public" },

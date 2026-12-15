@@ -103,6 +103,102 @@ export default function (createFn, setup, dismantle) {
 
   const Tenant = model("HardeningTenant", new Schema({ name: String }));
 
+  // What a document is converted with when its schema asks for virtuals, an
+  // alias is one
+  const virtuals = { toObject: { virtuals: true }, toJSON: { virtuals: true } };
+
+  const VisitSchema = new Schema(
+    { kind: String },
+    { discriminatorKey: "kind" }
+  );
+
+  // Private fields that have an alias, at every place a schema can have one
+  const PatientSchema = new Schema(
+    {
+      name: String,
+      ssn: { type: String, alias: "social", access: "private" },
+      // The alias of a nested path is a name of the schema, not of `record`
+      record: {
+        code: { type: String, alias: "rc", access: "private" },
+      },
+      contact: new Schema(
+        {
+          city: String,
+          phone: { type: String, alias: "tel", access: "private" },
+        },
+        virtuals
+      ),
+      purchases: [
+        new Schema(
+          {
+            item: String,
+            number: { type: Number, alias: "num", access: "private" },
+          },
+          virtuals
+        ),
+      ],
+      visits: [VisitSchema],
+      bag: [Schema.Types.Mixed],
+    },
+    virtuals
+  );
+
+  // A discriminator of a path, its fields are those of some of the visits
+  PatientSchema.path("visits").discriminator(
+    "Checkup",
+    new Schema({
+      note: { type: String, alias: "n", access: "private" },
+    })
+  );
+
+  const Patient = model("HardeningPatient", PatientSchema);
+
+  const Inpatient =
+    mongoose.models.HardeningInpatient ||
+    Patient.discriminator(
+      "HardeningInpatient",
+      new Schema({ ward: { type: String, alias: "w", access: "private" } })
+    );
+
+  const Chart = model(
+    "HardeningChart",
+    new Schema({
+      title: String,
+      patient: { type: Schema.Types.ObjectId, ref: "HardeningPatient" },
+    })
+  );
+
+  // Mongoose applies the aliases to the queries and updates of this model
+  const Member = model(
+    "HardeningMember",
+    new Schema(
+      {
+        name: String,
+        ssn: { type: String, alias: "social", access: "private" },
+      },
+      { translateAliases: true }
+    )
+  );
+
+  const ssn = "sentinel-ssn";
+  const code = "sentinel-code";
+  const phone = "sentinel-phone";
+  const note = "sentinel-note";
+  const ward = "sentinel-ward";
+  const number = 918273;
+
+  async function send(method, path, body, headers = {}) {
+    const response = await fetch(`${testUrl}/${path}`, {
+      method,
+      headers: { "Content-Type": "application/json", ...headers },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+
+    const text = await response.text();
+
+    return { status: response.status, text, body: text && JSON.parse(text) };
+  }
+
   async function get(path, headers = {}) {
     const response = await fetch(`${testUrl}/${path}`, { headers });
     const text = await response.text();
@@ -184,16 +280,52 @@ export default function (createFn, setup, dismantle) {
           },
         });
 
+        serve(app, Patient, options);
+        serve(app, Inpatient, options);
+        serve(app, Member, options);
+        serve(app, Patient, {
+          ...options,
+          name: "HydratedPatient",
+          lean: false,
+        });
+        serve(app, Chart, { ...options, lean: false });
+        serve(app, Patient, {
+          ...options,
+          name: "DocumentPatient",
+          findOneAndUpdate: false,
+          findOneAndRemove: false,
+        });
+
         server = app.listen(testPort, done);
       });
     });
 
     beforeEach(async () => {
       await Promise.all(
-        [Account, Owner, Post, Comment, Person, Vehicle].map((m) =>
-          m.deleteMany()
-        )
+        [
+          Account,
+          Owner,
+          Post,
+          Comment,
+          Person,
+          Vehicle,
+          Patient,
+          Chart,
+          Member,
+        ].map((m) => m.deleteMany())
       );
+
+      const patient = await Patient.create({
+        name: "Pat",
+        ssn,
+        record: { code },
+        contact: { city: "Graz", phone },
+        purchases: [{ item: "Cast", number }],
+        visits: [{ kind: "Checkup", note }],
+      });
+
+      await Chart.create({ title: "Chart", patient: patient._id });
+      await Member.create({ name: "Mel", ssn });
 
       const account = await Account.create({ login: "bob", password });
       const owner = await Owner.create({ name: "Bob", account: account._id });
@@ -687,6 +819,223 @@ export default function (createFn, setup, dismantle) {
           assert.equal(status, 500);
           assert.equal(body.message, "unknown tenant");
         });
+      });
+    });
+
+    describe("aliases of private fields", () => {
+      const sentinels = [ssn, code, phone, note, ward, `${number}`];
+
+      // Every private field, by its alias
+      const aliased = {
+        social: ssn,
+        rc: code,
+        contact: { city: "Linz", tel: phone },
+        purchases: [{ item: "Sling", num: number }],
+        visits: [{ kind: "Checkup", n: note }],
+      };
+
+      const assertNotWritten = (patient) => {
+        assert.equal(patient.ssn, undefined);
+        assert.equal(patient.record?.code, undefined);
+        assert.equal(patient.contact.phone, undefined);
+        assert.equal(patient.purchases[0].number, undefined);
+        assert.equal(patient.visits[0].note, undefined);
+
+        // What the request may write is written
+        assert.equal(patient.contact.city, "Linz");
+        assert.equal(patient.purchases[0].item, "Sling");
+        assert.equal(patient.visits[0].kind, "Checkup");
+      };
+
+      it("POST /HardeningPatient 201 - does not write them", async () => {
+        const { status } = await send("POST", "HardeningPatient", {
+          name: "New",
+          ...aliased,
+        });
+
+        assert.equal(status, 201);
+        assertNotWritten(await Patient.findOne({ name: "New" }).lean());
+      });
+
+      it("POST /HardeningPatient 201 - private access writes them", async () => {
+        const { status } = await send(
+          "POST",
+          "HardeningPatient",
+          { name: "New", ...aliased },
+          { "x-access": "private" }
+        );
+
+        assert.equal(status, 201);
+
+        const patient = await Patient.findOne({ name: "New" }).lean();
+
+        assert.equal(patient.ssn, ssn);
+        assert.equal(patient.record.code, code);
+        assert.equal(patient.contact.phone, phone);
+        assert.equal(patient.purchases[0].number, number);
+        assert.equal(patient.visits[0].note, note);
+      });
+
+      ["HardeningPatient", "HardeningInpatient"].forEach((name) => {
+        it(`POST /${name} 201 - does not write those of a discriminator`, async () => {
+          const { status } = await send("POST", name, {
+            name: "New",
+            __t: "HardeningInpatient",
+            social: ssn,
+            w: ward,
+          });
+
+          assert.equal(status, 201);
+
+          const patient = await Patient.findOne({ name: "New" }).lean();
+
+          assert.equal(patient.__t, "HardeningInpatient");
+          assert.equal(patient.ssn, undefined);
+          assert.equal(patient.ward, undefined);
+        });
+      });
+
+      // An update only casts the subdocuments it replaces, a document that
+      // is saved sets every key
+      ["HardeningPatient", "DocumentPatient"].forEach((name) => {
+        it(`PATCH /${name}/:id 200 - does not write them`, async () => {
+          const { _id } = await Patient.findOne({ name: "Pat" });
+
+          await Patient.updateOne(
+            { _id },
+            { $unset: { ssn: 1, record: 1, "contact.phone": 1 } }
+          );
+
+          const { status } = await send("PATCH", `${name}/${_id}`, aliased);
+
+          assert.equal(status, 200);
+          assertNotWritten(await Patient.findById(_id).lean());
+        });
+      });
+
+      it("PATCH /DocumentPatient/:id 200 - not at a position of an array either", async () => {
+        const { _id } = await Patient.findOne({ name: "Pat" });
+
+        const { status } = await send("PATCH", `DocumentPatient/${_id}`, {
+          "purchases.0.num": 1,
+          "purchases.0.item": "Sling",
+        });
+
+        assert.equal(status, 200);
+
+        const patient = await Patient.findById(_id).lean();
+
+        assert.equal(patient.purchases[0].number, number);
+        assert.equal(patient.purchases[0].item, "Sling");
+      });
+
+      it("PATCH /HardeningMember/:id 200 - does not write them with translateAliases", async () => {
+        const { _id } = await Member.findOne({ name: "Mel" });
+
+        const { status } = await send("PATCH", `HardeningMember/${_id}`, {
+          name: "Mia",
+          social: "written",
+        });
+
+        assert.equal(status, 200);
+
+        const member = await Member.findById(_id).lean();
+
+        assert.equal(member.name, "Mia");
+        assert.equal(member.ssn, ssn);
+      });
+
+      it("PATCH /HardeningPatient/:id 200 - the document a write returns does not have them", async () => {
+        const { _id } = await Patient.findOne({ name: "Pat" });
+
+        const { status, text, body } = await send(
+          "PATCH",
+          `HardeningPatient/${_id}`,
+          { name: "Pam" }
+        );
+
+        assert.equal(status, 200);
+        assert.equal(body.name, "Pam");
+        assert.equal(body.contact.city, "Graz");
+        sentinels.forEach((sentinel) => assert.ok(!text.includes(sentinel)));
+      });
+
+      ["HydratedPatient", "HardeningChart?populate=patient"].forEach((path) => {
+        it(`GET /${path} 200 - a document with virtuals does not have them`, async () => {
+          const { status, text } = await get(path);
+
+          assert.equal(status, 200);
+          assert.ok(text.includes("Graz"));
+          sentinels.forEach((sentinel) => assert.ok(!text.includes(sentinel)));
+        });
+      });
+
+      it("GET /HydratedPatient 200 - private access includes them", async () => {
+        const { body } = await get("HydratedPatient", {
+          "x-access": "private",
+        });
+
+        assert.equal(body[0].social, ssn);
+        assert.equal(body[0].purchases[0].num, number);
+      });
+
+      [
+        `query=${encodeURIComponent(JSON.stringify({ social: ssn }))}`,
+        "sort=social",
+      ].forEach((options) => {
+        it(`GET /HardeningMember?${options} 400 - are not queried or sorted by`, async () => {
+          const { status } = await get(`HardeningMember?${options}`);
+
+          assert.equal(status, 400);
+        });
+      });
+
+      it("GET /HardeningMember?distinct=social 200 - are not listed", async () => {
+        const { status, body } = await get("HardeningMember?distinct=social");
+
+        assert.equal(status, 200);
+        assert.deepEqual(body, []);
+      });
+
+      it("GET /HardeningMember?select=social 200 - are not selected", async () => {
+        const { status, text } = await get("HardeningMember?select=social");
+
+        assert.equal(status, 200);
+        assert.ok(!text.includes(ssn));
+      });
+    });
+
+    describe("discriminators of a path", () => {
+      it("GET /HardeningPatient 200 - excludes their private fields", async () => {
+        const { status, text, body } = await get("HardeningPatient");
+
+        assert.equal(status, 200);
+        assert.equal(body[0].visits[0].kind, "Checkup");
+        assert.ok(!text.includes(note));
+      });
+
+      it("GET /HardeningPatient 400 - query by one of them", async () => {
+        const query = JSON.stringify({ "visits.note": note });
+
+        const { status } = await get(
+          `HardeningPatient?query=${encodeURIComponent(query)}`
+        );
+
+        assert.equal(status, 400);
+      });
+
+      it("POST /HardeningPatient 201 - does not write them", async () => {
+        const { status } = await send("POST", "HardeningPatient", {
+          name: "New",
+          visits: [{ kind: "Checkup", note }],
+        });
+
+        assert.equal(status, 201);
+
+        const patient = await Patient.findOne({ name: "New" }).lean();
+
+        assert.equal(patient.visits[0].kind, "Checkup");
+        assert.equal(patient.visits[0].note, undefined);
       });
     });
   });
