@@ -203,6 +203,7 @@ const uri = restify.serve(router, model[, options])
 - [name](#name)
 - [allowRegex](#allowregex)
 - [runValidators](#runvalidators)
+- [upsert](#upsert)
 - [readPreference](#readpreference)
 - [totalCountHeader](#totalcountheader)
 - [private](#private)
@@ -268,6 +269,35 @@ Whether or not regular expressions should be executed. Setting it to `true` will
 <span class="label label-primary" title="type">boolean</span><span class="label label-success" title="default">false</span>
 
 Whether or not mongoose should run schema validators when using `findOneAndUpdate`. For more information, [read the mongoose docs](http://mongoosejs.com/docs/validation.html#update-validators).
+
+#### upsert
+<span class="label label-primary" title="type">boolean</span><span class="label label-success" title="default">false</span>
+
+Whether `POST`, `PUT` and `PATCH /Model/:id` create the document if there is none with the id. This is useful for documents a client stores without knowing whether they exist, the settings of a user for example.
+
+The document is created by the update, not as `POST /Model` creates one:
+
+- The request is answered with `200`, not `201`, and runs [preUpdate](#preupdate), not [preCreate](#precreate).
+- Required fields the request leaves out are not checked, the document is created without them. This is also the case with [runValidators](#runvalidators), which only validates the fields of the request.
+- It has no effect with `findOneAndUpdate: false`.
+- With a [contextFilter](#contextfilter), the document is created with the fields the filter compares for equality. A request for a document the filter hides is answered with `400`.
+
+##### Example
+
+```js
+restify.serve(router, Settings, {
+  upsert: true
+})
+```
+
+Response to `PATCH /Settings/5f1d7f3c2b1e4a0017a3c9d1` with `{ "theme": "dark" }`, when there is no such document:
+
+```js
+{
+  _id: '5f1d7f3c2b1e4a0017a3c9d1',
+  theme: 'dark'
+}
+```
 
 #### readPreference
 <span class="label label-primary" title="type">string</span><span class="label label-success" title="default">primary</span>
