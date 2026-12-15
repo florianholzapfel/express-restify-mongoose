@@ -119,7 +119,24 @@ export function operations(
           req.erm.result = items;
           req.erm.statusCode = 200;
 
-          if (options.totalCountHeader && !req.erm.query?.distinct) {
+          if (req.erm.query?.distinct) {
+            return next();
+          }
+
+          // Decided once per request, the output handler reads the result
+          const totalCountHeader =
+            typeof options.totalCountHeader === "function"
+              ? options.totalCountHeader(req)
+              : options.totalCountHeader;
+
+          if (totalCountHeader) {
+            if (typeof options.totalCountHeader === "function") {
+              req.erm.totalCountHeader =
+                typeof totalCountHeader === "string"
+                  ? totalCountHeader
+                  : "X-Total-Count";
+            }
+
             options.contextFilter(contextModel, req, (countFilteredContext) => {
               buildQuery<number>(
                 countFilteredContext.countDocuments(),
