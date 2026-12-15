@@ -71,6 +71,8 @@ PATCH http://localhost/api/v1/Customer/:id
 DELETE http://localhost/api/v1/Customer/:id
 ```
 
+> `PUT` and `POST http://localhost/api/v1/Customer/:id` are deprecated. Both update a document as `PATCH` does: they set the fields of the request, `PUT` does not replace the document. Use `PATCH` instead. In a future major version, `POST` to update a document will be removed and `PUT` will replace the document. With the [methods](#methods) option the two routes can be left out.
+
 ### Usage with [request](https://www.npmjs.com/package/request)
 
 ```js
