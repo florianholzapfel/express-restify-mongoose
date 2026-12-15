@@ -8,8 +8,10 @@ Easily create a flexible REST interface for mongoose models.
 ## Getting started
 
 ```sh
-npm install express-restify-mongoose --save
+npm install express-restify-mongoose mongoose --save
 ```
+
+`mongoose` is a peer dependency: the library uses the version your application installs. See [Compatibility](#compatibility) for the supported versions.
 
 ## Documentation
 
