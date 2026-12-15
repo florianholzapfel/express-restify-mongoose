@@ -3,11 +3,12 @@ import { STATUS_CODES } from "http";
 import isPlainObject from "lodash.isplainobject";
 import mongoose from "mongoose";
 import { withoutShadowingAliases } from "./aliasedFields.js";
+import { getApplyContextFilter } from "./applyContextFilter.js";
 import { getBuildQuery } from "./buildQuery.js";
 import { getErrorHandler } from "./errorHandler.js";
 import { moredots } from "./moredots.js";
 import { getApplyPopulateContext } from "./populateContext.js";
-import { Filter } from "./resource_filter.js";
+import { Filter, Scope } from "./resource_filter.js";
 import { FilteredKeys, Options } from "./types";
 import {
   buildOperatorUpdate,
@@ -40,6 +41,7 @@ export function operations(
 ) {
   const buildQuery = getBuildQuery(options);
   const errorHandler = getErrorHandler(options);
+  const applyContextFilter = getApplyContextFilter(options);
   const applyPopulateContext = getApplyPopulateContext(filter, model.modelName);
   const updateOperators = getUpdateOperators(options.updateOperators);
 
@@ -54,16 +56,25 @@ export function operations(
     return options.maxTimeMS ? query.maxTimeMS(options.maxTimeMS) : query;
   }
 
+  /**
+   * What the keys a request may read and write depend on. The model of the
+   * request is not the served one when `modelFactory` picks another.
+   */
+  function getScope(req: Request): Scope {
+    return {
+      access: req.access,
+      modelName: model.modelName,
+      filteredKeys,
+      model: req.erm.model,
+    };
+  }
+
   function isDistinctExcluded(req: Request) {
     if (!req.erm.query?.distinct) {
       return false;
     }
 
-    return filter.isPathExcluded(req.erm.query.distinct, {
-      access: req.access,
-      modelName: model.modelName,
-      filteredKeys,
-    });
+    return filter.isPathExcluded(req.erm.query.distinct, getScope(req));
   }
 
   /**
@@ -82,13 +93,7 @@ export function operations(
    */
   function guarded(handler: RequestHandler): RequestHandler {
     return function (req, res, next) {
-      if (
-        filter.isQueryExcluded(req.erm.query, {
-          access: req.access,
-          modelName: model.modelName,
-          filteredKeys,
-        })
-      ) {
+      if (filter.isQueryExcluded(req.erm.query, getScope(req))) {
         return errorHandler(
           new Error("excluded_field_in_query"),
           req,
@@ -119,7 +124,7 @@ export function operations(
       return next();
     }
 
-    options.contextFilter(contextModel, req, (filteredContext) => {
+    applyContextFilter(contextModel, req, res, next, (filteredContext) => {
       buildQuery<Record<string, unknown>[]>(
         filteredContext.find(),
         req.erm.query
@@ -146,7 +151,7 @@ export function operations(
                   : "X-Total-Count";
             }
 
-            options.contextFilter(contextModel, req, (countFilteredContext) => {
+            applyContextFilter(contextModel, req, res, next, (countFilteredContext) => {
               buildQuery<number>(
                 countFilteredContext.countDocuments(),
                 {
@@ -175,7 +180,7 @@ export function operations(
       return errorHandler(new Error('Model is undefined.'), req, res, next);
     }
 
-    options.contextFilter(contextModel, req, (filteredContext) => {
+    applyContextFilter(contextModel, req, res, next, (filteredContext) => {
       buildQuery(
         filteredContext.countDocuments(),
         withoutDistinct(req)
@@ -196,7 +201,7 @@ export function operations(
       return errorHandler(new Error('Model is undefined.'), req, res, next);
     }
 
-    options.contextFilter(contextModel, req, (filteredContext) => {
+    applyContextFilter(contextModel, req, res, next, (filteredContext) => {
       buildQuery<Record<string, unknown> | null>(
         // @ts-expect-error this is fine 🐶🔥
         findById(filteredContext, req.params.id),
@@ -246,7 +251,7 @@ export function operations(
       );
     }
 
-    options.contextFilter(contextModel, req, (filteredContext) => {
+    applyContextFilter(contextModel, req, res, next, (filteredContext) => {
       buildQuery(filteredContext.deleteMany(), withoutDistinct(req))
         .then(() => {
           req.erm.statusCode = 204;
@@ -269,7 +274,7 @@ export function operations(
       return next();
     }
 
-    options.contextFilter(contextModel, req, (filteredContext) => {
+    applyContextFilter(contextModel, req, res, next, (filteredContext) => {
       buildQuery<Record<string, unknown> | null>(
         // @ts-expect-error this is fine 🐶🔥
         findById(filteredContext, req.params.id),
@@ -296,7 +301,7 @@ export function operations(
     }
 
     if (options.findOneAndRemove) {
-      options.contextFilter(contextModel, req, (filteredContext) => {
+      applyContextFilter(contextModel, req, res, next, (filteredContext) => {
         // @ts-expect-error this is fine 🐶🔥
         findById(filteredContext, req.params.id)
           .findOneAndDelete() // switched to findOneAndDelete to add support for Mongoose 7 and 8
@@ -330,9 +335,7 @@ export function operations(
     }
 
     req.body = filter.filterBody(req.body || {}, {
-      access: req.access,
-      modelName: model.modelName,
-      filteredKeys,
+      ...getScope(req),
       // @ts-expect-error this is fine 🐶🔥
       populate: req.erm.query?.populate,
     });
@@ -420,9 +423,7 @@ export function operations(
     // operators, or of its $set
     function filterSet(body: Record<string, unknown>) {
       const filtered = filter.filterBody(body, {
-        access: req.access,
-        modelName: model.modelName,
-        filteredKeys,
+        ...getScope(req),
         // @ts-expect-error this is fine 🐶🔥
         populate: req.erm.query?.populate,
       }) as Record<string, unknown>;
@@ -462,11 +463,7 @@ export function operations(
         update = buildOperatorUpdate(req.body, {
           allowed: updateOperators,
           filter,
-          scope: {
-            access: req.access,
-            modelName: model.modelName,
-            filteredKeys,
-          },
+          scope: getScope(req),
           reserved: ["_id", ...(versionKey ? [versionKey] : [])],
           prepareSet: (body) => cleanSet(filterSet(body)),
         });
@@ -486,7 +483,7 @@ export function operations(
     }
 
     if (options.findOneAndUpdate) {
-      options.contextFilter(contextModel, req, (filteredContext) => {
+      applyContextFilter(contextModel, req, res, next, (filteredContext) => {
         // @ts-expect-error this is fine 🐶🔥
         findById(filteredContext, req.params.id)
           .findOneAndUpdate(

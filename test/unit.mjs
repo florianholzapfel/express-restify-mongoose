@@ -1,4 +1,5 @@
 import "./unit/aliasedFields.mjs";
+import "./unit/aliases.mjs";
 import "./unit/buildQuery.mjs";
 import "./unit/detective.mjs";
 import "./unit/errorHandler.mjs";
