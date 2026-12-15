@@ -1596,6 +1596,224 @@ export default function (createFn, setup, dismantle) {
     });
   });
 
+  describe("updateDeep", () => {
+    const update = (method, id, json) =>
+      new Promise((resolve, reject) => {
+        request(
+          {
+            method,
+            url: `${testUrl}/api/v1/Customer/${id}`,
+            json,
+          },
+          (err, res, body) => (err ? reject(err) : resolve({ res, body }))
+        );
+      });
+
+    // The name of a customer is unique
+    let customers = 0;
+
+    const createCustomer = () =>
+      db.models.Customer.create({
+        name: `Bob ${++customers}`,
+        age: 12,
+        favorites: {
+          animal: "Boar",
+          color: "Black",
+        },
+      });
+
+    const stored = (id) => db.models.Customer.findById(id).lean();
+
+    [true, false].forEach((findOneAndUpdate) => {
+      describe(`true, the default - findOneAndUpdate: ${findOneAndUpdate}`, () => {
+        let app = createFn();
+        let server;
+
+        before((done) => {
+          setup((err) => {
+            if (err) {
+              return done(err);
+            }
+
+            serve(app, db.models.Customer, {
+              findOneAndUpdate,
+              restify: app.isRestify,
+            });
+
+            server = app.listen(testPort, done);
+          });
+        });
+
+        after((done) => {
+          dismantle(app, server, done);
+        });
+
+        updateMethods.forEach((method) => {
+          it(`${method} /Customer/:id 200 - merges a nested object into the stored one`, async () => {
+            const customer = await createCustomer();
+
+            const { res, body } = await update(method, customer._id, {
+              favorites: {
+                animal: "Cat",
+              },
+            });
+
+            assert.equal(res.statusCode, 200);
+            assert.equal(body.favorites.animal, "Cat");
+            assert.equal(body.favorites.color, "Black");
+
+            const doc = await stored(customer._id);
+
+            assert.equal(doc.favorites.animal, "Cat");
+            assert.equal(doc.favorites.color, "Black");
+          });
+        });
+      });
+
+      describe(`false - findOneAndUpdate: ${findOneAndUpdate}`, () => {
+        let app = createFn();
+        let server;
+
+        before((done) => {
+          setup((err) => {
+            if (err) {
+              return done(err);
+            }
+
+            serve(app, db.models.Customer, {
+              updateDeep: false,
+              findOneAndUpdate,
+              restify: app.isRestify,
+            });
+
+            server = app.listen(testPort, done);
+          });
+        });
+
+        after((done) => {
+          dismantle(app, server, done);
+        });
+
+        updateMethods.forEach((method) => {
+          it(`${method} /Customer/:id 200 - replaces the stored nested object`, async () => {
+            const customer = await createCustomer();
+
+            const { res, body } = await update(method, customer._id, {
+              favorites: {
+                animal: "Cat",
+              },
+            });
+
+            assert.equal(res.statusCode, 200);
+            assert.equal(body.favorites.animal, "Cat");
+            assert.equal(body.favorites.color, undefined);
+
+            const doc = await stored(customer._id);
+
+            assert.equal(doc.favorites.animal, "Cat");
+            assert.ok(!("color" in doc.favorites));
+          });
+        });
+
+        it("PATCH /Customer/:id 200 - leaves the fields at the top level it does not name", async () => {
+          const customer = await createCustomer();
+
+          const { res } = await update("PATCH", customer._id, {
+            favorites: {
+              animal: "Cat",
+            },
+          });
+
+          assert.equal(res.statusCode, 200);
+
+          const doc = await stored(customer._id);
+
+          assert.equal(doc.name, customer.name);
+          assert.equal(doc.age, 12);
+        });
+
+        it("PATCH /Customer/:id 200 - writes one field with a dotted key", async () => {
+          const customer = await createCustomer();
+
+          const { res } = await update("PATCH", customer._id, {
+            "favorites.animal": "Cat",
+          });
+
+          assert.equal(res.statusCode, 200);
+
+          const doc = await stored(customer._id);
+
+          assert.equal(doc.favorites.animal, "Cat");
+          assert.equal(doc.favorites.color, "Black");
+        });
+      });
+
+      describe(`false, with a private nested field - findOneAndUpdate: ${findOneAndUpdate}`, () => {
+        let app = createFn();
+        let server;
+
+        before((done) => {
+          setup((err) => {
+            if (err) {
+              return done(err);
+            }
+
+            serve(app, db.models.Customer, {
+              updateDeep: false,
+              findOneAndUpdate,
+              private: ["favorites.color"],
+              restify: app.isRestify,
+            });
+
+            server = app.listen(testPort, done);
+          });
+        });
+
+        after((done) => {
+          dismantle(app, server, done);
+        });
+
+        it("PATCH /Customer/:id 200 - does not write the private field of a nested object", async () => {
+          const customer = await createCustomer();
+
+          const { res } = await update("PATCH", customer._id, {
+            favorites: {
+              animal: "Cat",
+              color: "White",
+            },
+          });
+
+          assert.equal(res.statusCode, 200);
+
+          const doc = await stored(customer._id);
+
+          assert.equal(doc.favorites.animal, "Cat");
+          assert.notEqual(doc.favorites.color, "White");
+        });
+
+        // The trade-off of the option, as the documentation describes it: the
+        // nested object is replaced without the field the request may not
+        // write, so the stored value is lost. With updateDeep: true it is kept.
+        it("PATCH /Customer/:id 200 - removes the private field of a nested object it replaces", async () => {
+          const customer = await createCustomer();
+
+          const { res } = await update("PATCH", customer._id, {
+            favorites: {
+              animal: "Cat",
+            },
+          });
+
+          assert.equal(res.statusCode, 200);
+
+          const doc = await stored(customer._id);
+
+          assert.equal(doc.favorites.animal, "Cat");
+          assert.ok(!("color" in doc.favorites));
+        });
+      });
+    });
+  });
+
   describe("allowRegex", () => {
     let app = createFn();
     let server;
