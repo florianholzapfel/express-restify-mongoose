@@ -274,9 +274,11 @@ Whether or not mongoose should run schema validators when using `findOneAndUpdat
 Determines the MongoDB nodes from which to read. For more information, [read the mongoose docs](http://mongoosejs.com/docs/api.html#query_Query-read).
 
 #### totalCountHeader
-<span class="label label-primary" title="type">boolean|string</span><span class="label label-success" title="default">false</span>
+<span class="label label-primary" title="type">boolean|string|function (req)</span><span class="label label-success" title="default">false</span>
 
 When `totalCountHeader: true`, execute a count query on `GET /Model` requests ignoring limit and skip and setting the result in the a response header. It can also be set to a string to allow for a custom header. This is useful when it's necessary to know in advance how many matching documents exist.
+
+It can also be set to a function to decide for each request. The function is called with the request, once for each `GET /Model`, and returns `true`, a string or `false`. When it returns `false`, the count query is not executed. This is useful when the count is too slow for some requests, on a large collection for example. The function is not called for `distinct` queries, which never send a count.
 
 ##### Examples
 
@@ -307,6 +309,23 @@ Headers: {
   'X-Custom-Count-Header': 5
 }
 ```
+
+**Function**
+
+```js
+// No count for requests that do not filter
+totalCountHeader: (req) => Boolean(req.erm.query && req.erm.query.query)
+```
+
+Response to `GET /Customer?query={"age":{"$gt":30}}`:
+
+```js
+Headers: {
+  'X-Total-Count': 5
+}
+```
+
+Response to `GET /Customer`: no count header, no count query.
 
 #### private
 <span class="label label-primary" title="type">array</span>
