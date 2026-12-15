@@ -21,6 +21,9 @@ const db = setupDb();
 
 function Express() {
   let app = express();
+  // The default of express 4. express 5 only reads `sort[name]=1` and the
+  // like as an object with this parser
+  app.set("query parser", "extended");
   app.use(bodyParser.json());
   app.use(bodyParser.urlencoded({ extended: true }));
   app.use(methodOverride());

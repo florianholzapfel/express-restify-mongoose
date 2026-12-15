@@ -17,6 +17,8 @@ jobs:
         mongodb-version: ["5.0", "6.0", "7.0", "8.0"]
         # Node 22 (maintenance), 24 (active), 26 (current). Older lines are EOL.
         node-version: [22.x, 24.x, 26.x]
+        # express 4 is the version in the lockfile, 5 is installed over it
+        express-version: ["4", "5"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,6 +29,8 @@ jobs:
         with:
           mongodb-version: ${{ matrix.mongodb-version }}
       - run: yarn --frozen-lockfile
+      - if: matrix.express-version != '4'
+        run: yarn add --dev express@^${{ matrix.express-version }} @types/express@^${{ matrix.express-version }}
       - run: yarn lint
       - run: yarn tsc
       - run: yarn build
