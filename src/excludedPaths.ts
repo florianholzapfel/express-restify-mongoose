@@ -81,15 +81,19 @@ function isStructuralCondition(value: unknown): boolean {
 /**
  * Tells whether a query filter (`query`, `populate.match`) reads an excluded
  * path, at any depth ($and, $or, $nor, $not, $elemMatch, $all, $expr, ...).
+ *
+ * `isTextExcluded` tells whether a `$text` condition would search an excluded
+ * path: it names none, the paths are those of the text index.
  */
 export function filterReferencesExcluded(
   value: unknown,
   isExcluded: IsExcluded,
+  isTextExcluded: () => boolean,
   prefix = ""
 ): boolean {
   if (Array.isArray(value)) {
     return value.some((item) =>
-      filterReferencesExcluded(item, isExcluded, prefix)
+      filterReferencesExcluded(item, isExcluded, isTextExcluded, prefix)
     );
   }
 
@@ -108,8 +112,12 @@ export function filterReferencesExcluded(
       return true;
     }
 
+    if (key === "$text" && isTextExcluded()) {
+      return true;
+    }
+
     if (key.startsWith("$")) {
-      return filterReferencesExcluded(item, isExcluded, prefix);
+      return filterReferencesExcluded(item, isExcluded, isTextExcluded, prefix);
     }
 
     const path = prefix ? `${prefix}.${key}` : key;
@@ -125,7 +133,7 @@ export function filterReferencesExcluded(
       return true;
     }
 
-    return filterReferencesExcluded(item, isExcluded, path);
+    return filterReferencesExcluded(item, isExcluded, isTextExcluded, path);
   });
 }
 

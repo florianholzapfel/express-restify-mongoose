@@ -12,6 +12,7 @@ import { Access, ExcludedMap, FilteredKeys, Options } from "./types";
 type ContextFilter = Options["contextFilter"];
 import isPlainObject from "lodash.isplainobject";
 import { getSchemaAccess } from "./schemaAccess.js";
+import { getTextIndexPaths } from "./textIndexes.js";
 import { weedout } from "./weedout.js";
 
 /**
@@ -456,6 +457,36 @@ export class Filter {
   }
 
   /**
+   * Tells whether a `$text` condition would search an excluded key of a
+   * model, or of any model it can be when it is not known, see getScopes.
+   *
+   * The documents that match tell which words the key holds. `$text` does
+   * not name the keys it searches, they are those of the text index of the
+   * collection. Without one in a schema the condition is refused as well: it
+   * only works with an index that was created in the database, and which keys
+   * that one covers is not known.
+   */
+  private isTextExcluded(
+    options: Parameters<Filter["getScopes"]>[0]
+  ): boolean {
+    return this.getScopes(options).some((scope) => {
+      if (this.getExcluded(scope).length === 0) {
+        return false;
+      }
+
+      const model = scope.model ?? this.getModel(scope.modelName);
+      const paths = model && getTextIndexPaths(model);
+
+      return (
+        !paths ||
+        paths.some(
+          (path) => path === "$**" || this.isPathExcluded(path, scope)
+        )
+      );
+    });
+  }
+
+  /**
    * Gets the check for the keys of a document that are an excluded key under
    * the name of an alias, or undefined when there can be none: nothing is
    * excluded, or no schema the document can be of declares an alias.
@@ -504,7 +535,11 @@ export class Filter {
     const isExcluded = this.getExcludedCheck(scope);
 
     if (isExcluded) {
-      if (filterReferencesExcluded(item.match, isExcluded)) {
+      if (
+        filterReferencesExcluded(item.match, isExcluded, () =>
+          this.isTextExcluded(scope)
+        )
+      ) {
         return true;
       }
 
@@ -540,7 +575,9 @@ export class Filter {
 
     if (
       isExcluded &&
-      (filterReferencesExcluded(queryOptions.query, isExcluded) ||
+      (filterReferencesExcluded(queryOptions.query, isExcluded, () =>
+        this.isTextExcluded(options)
+      ) ||
         sortReferencesExcluded(queryOptions.sort, isExcluded))
     ) {
       return true;
