@@ -71,6 +71,8 @@ PATCH http://localhost/api/v1/Customer/:id
 DELETE http://localhost/api/v1/Customer/:id
 ```
 
+> `PUT` and `POST http://localhost/api/v1/Customer/:id` are deprecated. Both update a document as `PATCH` does: they set the fields of the request, `PUT` does not replace the document. Use `PATCH` instead. In a future major version, `POST` to update a document will be removed and `PUT` will replace the document. With the [methods](#methods) option the two routes can be left out.
+
 ### Usage with [request](https://www.npmjs.com/package/request)
 
 ```js
@@ -141,6 +143,49 @@ GET /Customer?query={"age":{"$lte":12}}
 GET /Customer?query={"age":{"$ne":12}}
 ```
 
+### Text search
+
+A model with a [text index](https://www.mongodb.com/docs/manual/core/indexes/index-types/index-text/) is searched with `$text` in the query.
+
+```js
+const ProductSchema = new mongoose.Schema({
+  name: String
+})
+
+ProductSchema.index({ name: 'text' })
+```
+
+```
+GET /Product?query={"$text":{"$search":"deli"}}
+```
+
+The documents that match are returned in no particular order. To return them by relevance, sort by the text score, and select it to have it in the response. The value is `{"$meta":"textScore"}`, the name it is given is up to the request, `score` here.
+
+```
+GET /Product?query={"$text":{"$search":"deli"}}&sort={"score":{"$meta":"textScore"}}
+GET /Product?query={"$text":{"$search":"deli"}}&select={"score":{"$meta":"textScore"}}&sort={"score":{"$meta":"textScore"}}
+```
+
+Response to the second request:
+
+```js
+[{
+  _id: '5f1d7f3c2b1e4a0017a3c9d1',
+  name: 'Deli deli counter',
+  score: 1.5
+}, {
+  _id: '5f1d7f3c2b1e4a0017a3c9d2',
+  name: 'Deli sandwich',
+  score: 0.75
+}]
+```
+
+- With the score as the only key of `select`, the documents are returned whole. Next to selected fields, `select={"name":1,"score":{"$meta":"textScore"}}`, only those are returned.
+- In `sort`, the score can be followed by fields: `sort={"score":{"$meta":"textScore"},"name":1}`.
+- A request with the score and without `$text` in its query is answered with `400`.
+- No other value of `$meta` is accepted, and the sort of a `populate` does not take the score.
+- The score is not returned under the name of a [private](#private) or [protected](#protected) field the request has no access to, and a sort under such a name is answered with `400`.
+
 ### Populate
 
 [Population](http://mongoosejs.com/docs/populate.html) is the process of automatically replacing the specified paths in the document with document(s) from other collection(s).
@@ -203,14 +248,17 @@ const uri = restify.serve(router, model[, options])
 - [name](#name)
 - [allowRegex](#allowregex)
 - [runValidators](#runvalidators)
+- [upsert](#upsert)
 - [readPreference](#readpreference)
 - [totalCountHeader](#totalcountheader)
 - [private](#private)
 - [protected](#protected)
 - [lean](#lean)
+- [updateOperators](#updateoperators)
 - [findOneAndUpdate](#findoneandupdate)
 - [findOneAndRemove](#findoneandremove)
 - [updateDeep](#updatedeep)
+- [methods](#methods)
 - [preMiddleware](#premiddleware)
 - [preCreate](#precreate)
 - [preRead](#preread)
@@ -269,15 +317,46 @@ Whether or not regular expressions should be executed. Setting it to `true` will
 
 Whether or not mongoose should run schema validators when using `findOneAndUpdate`. For more information, [read the mongoose docs](http://mongoosejs.com/docs/validation.html#update-validators).
 
+#### upsert
+<span class="label label-primary" title="type">boolean</span><span class="label label-success" title="default">false</span>
+
+Whether `POST`, `PUT` and `PATCH /Model/:id` create the document if there is none with the id. This is useful for documents a client stores without knowing whether they exist, the settings of a user for example.
+
+The document is created by the update, not as `POST /Model` creates one:
+
+- The request is answered with `200`, not `201`, and runs [preUpdate](#preupdate), not [preCreate](#precreate).
+- Required fields the request leaves out are not checked, the document is created without them. This is also the case with [runValidators](#runvalidators), which only validates the fields of the request.
+- It has no effect with `findOneAndUpdate: false`.
+- With a [contextFilter](#contextfilter), the document is created with the fields the filter compares for equality. A request for a document the filter hides is answered with `400`.
+
+##### Example
+
+```js
+restify.serve(router, Settings, {
+  upsert: true
+})
+```
+
+Response to `PATCH /Settings/5f1d7f3c2b1e4a0017a3c9d1` with `{ "theme": "dark" }`, when there is no such document:
+
+```js
+{
+  _id: '5f1d7f3c2b1e4a0017a3c9d1',
+  theme: 'dark'
+}
+```
+
 #### readPreference
 <span class="label label-primary" title="type">string</span><span class="label label-success" title="default">primary</span>
 
 Determines the MongoDB nodes from which to read. For more information, [read the mongoose docs](http://mongoosejs.com/docs/api.html#query_Query-read).
 
 #### totalCountHeader
-<span class="label label-primary" title="type">boolean|string</span><span class="label label-success" title="default">false</span>
+<span class="label label-primary" title="type">boolean|string|function (req)</span><span class="label label-success" title="default">false</span>
 
 When `totalCountHeader: true`, execute a count query on `GET /Model` requests ignoring limit and skip and setting the result in the a response header. It can also be set to a string to allow for a custom header. This is useful when it's necessary to know in advance how many matching documents exist.
+
+It can also be set to a function to decide for each request. The function is called with the request, once for each `GET /Model`, and returns `true`, a string or `false`. When it returns `false`, the count query is not executed. This is useful when the count is too slow for some requests, on a large collection for example. The function is not called for `distinct` queries, which never send a count.
 
 ##### Examples
 
@@ -308,6 +387,23 @@ Headers: {
   'X-Custom-Count-Header': 5
 }
 ```
+
+**Function**
+
+```js
+// No count for requests that do not filter
+totalCountHeader: (req) => Boolean(req.erm.query && req.erm.query.query)
+```
+
+Response to `GET /Customer?query={"age":{"$gt":30}}`:
+
+```js
+Headers: {
+  'X-Total-Count': 5
+}
+```
+
+Response to `GET /Customer`: no count header, no count query.
 
 #### private
 <span class="label label-primary" title="type">array</span>
@@ -357,6 +453,51 @@ new Schema({
 <span class="label label-primary" title="type">boolean</span><span class="label label-success" title="default">true</span>
 
 Whether or not mongoose should use `.lean()` to convert results to plain old JavaScript objects. This is bad for performance, but allows returning virtuals, getters and setters.
+
+#### updateOperators
+<span class="label label-primary" title="type">array</span><span class="label label-success" title="default">[]</span>
+
+The [update operators](https://www.mongodb.com/docs/manual/reference/operator/update/) `PATCH /Model/:id` accepts. By default there are none: the body of a request is a document, and its fields are set.
+
+| Operator | What it does |
+|---|---|
+| `$set` | Sets fields, as a body without operators does |
+| `$unset` | Removes fields |
+| `$inc` | Adds to a number |
+| `$push` | Adds a value to an array, or the values of `$each` |
+| `$addToSet` | Adds a value to an array unless it is there, or the values of `$each` |
+| `$pull` | Removes the elements of an array that are equal to a value, that are in the list of `$in`, or whose keys are equal to values |
+{: .table}
+
+A body is either a document or made of operators. A request is answered with `400` and the message `invalid_update_operators` when its body mixes both, uses an operator that is not in the option, uses another modifier or query operator than those above, or when it is a `POST` or `PUT`.
+
+[private](#private) and [protected](#protected) fields are left out as they are from a document:
+
+- A path that writes such a field is left out, and so are the fields of an element that `$push` adds.
+- `$unset` and `$inc` leave out a parent of such a field as well.
+- `$addToSet` does not add to an array whose elements have such a field.
+- A condition of `$pull` on such a field is answered with `400`.
+
+`$inc` is not checked by [runValidators](#runvalidators), a `min` or `max` of the schema does not hold for it.
+
+The option needs [findOneAndUpdate](#findoneandupdate).
+
+##### Example
+
+```js
+updateOperators: ['$unset', '$inc', '$addToSet', '$pull']
+```
+
+Request `PATCH /Customer/:id`:
+
+```js
+{
+  $unset: { comment: '' },
+  $inc: { visits: 1 },
+  $addToSet: { tags: { $each: ['new', 'vip'] } },
+  $pull: { purchases: { item: '5f1d7f3c2b1e4a0017a3c9d1' } }
+}
+```
 
 #### findOneAndUpdate
 <span class="label label-primary" title="type">boolean</span><span class="label label-success" title="default">true</span>
@@ -421,6 +562,39 @@ after `PATCH /Customer/:id` with `{ "info": { "bmi": 22 } }`
   }
 }
 ```
+
+#### methods
+<span class="label label-primary" title="type">array</span><span class="label label-success" title="default">all routes</span>
+
+The routes that are registered for the model. A route that is left out does not exist: the request is answered by the application, with a `404` on Express, instead of by a middleware of the route. By default all routes are registered.
+
+| Name | Route |
+|---|---|
+| `get` | `GET /Model` |
+| `getCount` | `GET /Model/count` |
+| `getOne` | `GET /Model/:id` |
+| `getShallow` | `GET /Model/:id/shallow` |
+| `post` | `POST /Model` |
+| `postOne` | `POST /Model/:id` |
+| `put` | `PUT /Model/:id` |
+| `patch` | `PATCH /Model/:id` |
+| `delete` | `DELETE /Model` |
+| `deleteOne` | `DELETE /Model/:id` |
+{: .table}
+
+`serve` throws on a name that is not in this list. The order of the names does not matter.
+
+> Without `getCount`, `GET /Model/count` is a request for the document with the id `count` if `getOne` is registered.
+
+##### Example
+
+A model that can only be read
+
+```js
+methods: ['get', 'getCount', 'getOne', 'getShallow']
+```
+
+Response to `DELETE /Customer/:id`: `404`, the route does not exist.
 
 #### preMiddleware
 <span class="label label-primary" title="type">(req, res, next) => {}</span>
