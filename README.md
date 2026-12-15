@@ -27,6 +27,16 @@ npm install express-restify-mongoose --save
 | >= 1.0.0     | 4.x         | 2.4 - 3.4   | >=0.10
 | 0.7.5        | 3.x         | 2.4 - 3.0   | *
 
+### Express 5
+
+Express 5 no longer parses query parameters in bracket notation by default. `sort[name]=1` or `select[0]=name` are not read as an object or an array, and are ignored. Set the query parser that Express 4 uses to keep them working:
+
+```js
+app.set("query parser", "extended");
+```
+
+Parameters sent as JSON, such as `sort={"name":1}`, work with both parsers.
+
 ## Contributing
 
 Found a bug or have a suggestion to make? Have a look at [issues or open a new one](https://github.com/florianholzapfel/express-restify-mongoose/issues).
