@@ -366,34 +366,41 @@ export function operations(
       delete req.body[contextModel.schema.options.versionKey];
     }
 
-    function depopulate(src: Record<string, unknown>) {
+    // The type of a path that holds one reference, or the type of the
+    // elements of an array of references. Mongoose 6 names it ObjectID,
+    // later versions ObjectId.
+    function isReference(type: unknown) {
+      const instance = (type as { instance?: unknown } | undefined)?.instance;
+
+      return instance === "ObjectID" || instance === "ObjectId";
+    }
+
+    /**
+     * Replaces the populated documents of a body by their `_id`, so that a
+     * document read with `populate` can be sent back. Every key is looked up
+     * by its full path: `favorites.purchase.item` is not the path `item`.
+     */
+    function depopulate(src: Record<string, unknown>, prefix = "") {
       const dst: Record<string, unknown> = {};
 
       for (const [key, value] of Object.entries(src)) {
-        // @ts-expect-error this is fine 🐶🔥
-        const path = contextModel.schema.path(key);
+        const path = contextModel?.schema.path(`${prefix}${key}`) as
+          | { caster?: unknown }
+          | undefined;
 
-        // @ts-expect-error this is fine 🐶🔥
-        // Add support for Mongoose 7 and 8 while keeping backwards-compatibility to 6 by allowing ObjectID and ObejctId 
-        if (path && path.caster && (path.caster.instance === "ObjectID" || path.caster.instance === "ObjectId")) {
-          if (Array.isArray(value)) {
-            for (let j = 0; j < value.length; ++j) {
-              if (typeof value[j] === "object") {
-                dst[key] = dst[key] || [];
-                // @ts-expect-error this is fine 🐶🔥
-                dst[key].push(value[j]._id);
-              }
-            }
-          } else if (isPlainObject(value)) {
-            dst[key] = value._id;
-          }
+        if (Array.isArray(value) && isReference(path?.caster)) {
+          // An array of references. Every element is kept: an id that is
+          // sent next to a populated document is still part of the array.
+          dst[key] = value.map((element: unknown) =>
+            isPlainObject(element) ? element._id : element
+          );
         } else if (isPlainObject(value)) {
-        // Add support for Mongoose 7 and 8 while keeping backwards-compatibility to 6 by allowing ObjectID and ObejctId 
-          if (path && (path.instance === "ObjectID" || path.instance === "ObjectId")) {
-            dst[key] = value._id;
-          } else {
-            dst[key] = depopulate(value);
-          }
+          dst[key] =
+            isReference(path) || isReference(path?.caster)
+              ? value._id
+              : depopulate(value, `${prefix}${key}.`);
+        } else {
+          dst[key] = value;
         }
 
         if (typeof dst[key] === "undefined") {
