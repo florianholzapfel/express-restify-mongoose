@@ -210,6 +210,7 @@ const uri = restify.serve(router, model[, options])
 - [lean](#lean)
 - [findOneAndUpdate](#findoneandupdate)
 - [findOneAndRemove](#findoneandremove)
+- [methods](#methods)
 - [preMiddleware](#premiddleware)
 - [preCreate](#precreate)
 - [preRead](#preread)
@@ -366,6 +367,39 @@ Whether to use `.findOneAndUpdate()` or `.findById()` and then `.save()`, allowi
 <span class="label label-primary" title="type">boolean</span><span class="label label-success" title="default">true</span>
 
 Whether to use `.findOneAndRemove()` or `.findById()` and then `.remove()`, allowing document middleware to be called. For more information regarding mongoose middleware, [read the docs](http://mongoosejs.com/docs/middleware.html).
+
+#### methods
+<span class="label label-primary" title="type">array</span><span class="label label-success" title="default">all routes</span>
+
+The routes that are registered for the model. A route that is left out does not exist: the request is answered by the application, with a `404` on Express, instead of by a middleware of the route. By default all routes are registered.
+
+| Name | Route |
+|---|---|
+| `get` | `GET /Model` |
+| `getCount` | `GET /Model/count` |
+| `getOne` | `GET /Model/:id` |
+| `getShallow` | `GET /Model/:id/shallow` |
+| `post` | `POST /Model` |
+| `postOne` | `POST /Model/:id` |
+| `put` | `PUT /Model/:id` |
+| `patch` | `PATCH /Model/:id` |
+| `delete` | `DELETE /Model` |
+| `deleteOne` | `DELETE /Model/:id` |
+{: .table}
+
+`serve` throws on a name that is not in this list. The order of the names does not matter.
+
+> Without `getCount`, `GET /Model/count` is a request for the document with the id `count` if `getOne` is registered.
+
+##### Example
+
+A model that can only be read
+
+```js
+methods: ['get', 'getCount', 'getOne', 'getShallow']
+```
+
+Response to `DELETE /Customer/:id`: `404`, the route does not exist.
 
 #### preMiddleware
 <span class="label label-primary" title="type">(req, res, next) => {}</span>
