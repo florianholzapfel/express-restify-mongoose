@@ -703,4 +703,116 @@ describe("prepareQuery", () => {
       sinon.assert.notCalled(options.onError);
     });
   });
+
+  describe("text score", () => {
+    const textScore = { $meta: "textScore" };
+
+    function parse(query) {
+      const req = { query };
+
+      getPrepareQueryHandler(options)(req, {}, next);
+
+      return req;
+    }
+
+    function assertAccepted(req, expected) {
+      assert.deepEqual(req.erm.query, expected);
+      sinon.assert.calledOnce(next);
+      sinon.assert.calledWithExactly(next);
+      sinon.assert.notCalled(options.onError);
+    }
+
+    function assertRejected() {
+      sinon.assert.calledOnce(options.onError);
+      assert.equal(
+        options.onError.firstCall.args[0].message,
+        "invalid_json_query"
+      );
+      sinon.assert.notCalled(next);
+    }
+
+    it("accepts the text score in select", () => {
+      const req = parse({
+        select: JSON.stringify({ name: 1, score: textScore }),
+      });
+
+      assertAccepted(req, { select: { name: 1, score: textScore } });
+    });
+
+    it("accepts the text score in sort, next to directions", () => {
+      const req = parse({
+        sort: JSON.stringify({ score: textScore, name: "desc", age: 1 }),
+      });
+
+      assertAccepted(req, {
+        sort: { score: textScore, name: "desc", age: 1 },
+      });
+    });
+
+    it("accepts the text score in a sort that is not a JSON string", () => {
+      const req = parse({ sort: { score: { $meta: "textScore" } } });
+
+      assertAccepted(req, { sort: { score: textScore } });
+    });
+
+    it("does not select a populated field for the text score alone", () => {
+      const req = parse({
+        select: JSON.stringify({ score: textScore }),
+        populate: "maker",
+      });
+
+      assertAccepted(req, {
+        select: { score: textScore },
+        populate: [{ path: "maker", strictPopulate: false }],
+      });
+    });
+
+    it("selects a populated field next to a field and the text score", () => {
+      const req = parse({
+        select: JSON.stringify({ name: 1, score: textScore }),
+        populate: "maker",
+      });
+
+      assertAccepted(req, {
+        select: { name: 1, score: textScore, maker: 1 },
+        populate: [{ path: "maker", strictPopulate: false }],
+      });
+    });
+
+    [
+      ["another $meta in select", { select: { key: { $meta: "indexKey" } } }],
+      ["another $meta in sort", { sort: { key: { $meta: "indexKey" } } }],
+      [
+        "a key next to $meta in select",
+        { select: { score: { $meta: "textScore", $slice: 1 } } },
+      ],
+      [
+        "a key next to $meta in sort",
+        { sort: { score: { $meta: "textScore", name: 1 } } },
+      ],
+      ["an expression in select", { select: { score: "$secret" } }],
+      ["an object in select", { select: { score: { $literal: 1 } } }],
+      [
+        "the text score in the sort of a populate",
+        {
+          populate: [
+            { path: "maker", options: { sort: { score: textScore } } },
+          ],
+        },
+      ],
+    ].forEach(([name, query]) => {
+      it(`rejects ${name}`, () => {
+        parse(
+          Object.fromEntries(
+            Object.entries(query).map(([key, value]) => [
+              key,
+              JSON.stringify(value),
+            ])
+          )
+        );
+
+        assertRejected();
+      });
+    });
+  });
 });
