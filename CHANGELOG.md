@@ -1,6 +1,6 @@
 # Changelog
 
-### Unreleased
+### 9.0.21
 
 - **security:** private and protected fields are now removed from populated documents of a model that is not served. Only the fields of served models were known, so with `author: { type: ObjectId, ref: "Account" }` and `Account` not passed to `serve`, `GET /Post?populate=author` returned the accounts as stored, including the fields their schema marks with `access: "private"`. `populate.match` and `populate.options.sort` on such a field were accepted as well.
   - the fields a model that is not served declares with `access` in its schema are now excluded, at every level of a nested populate. Fields can only be listed in the `private` and `protected` options for a model that is served.
