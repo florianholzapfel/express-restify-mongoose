@@ -1,4 +1,5 @@
 import assert from "assert";
+import mongoose from "mongoose";
 import request from "./request.mjs";
 import sinon from "sinon";
 import { serve } from "../../dist/express-restify-mongoose.js";
@@ -1233,6 +1234,365 @@ export default function (createFn, setup, dismantle) {
         () => serve(createFn(), db.models.Customer, { methods: "get" }),
         /must be an array/
       );
+    });
+  });
+
+  describe("upsert", () => {
+    const newId = () => new mongoose.Types.ObjectId().toString();
+
+    describe("with findOneAndUpdate", () => {
+      let app = createFn();
+      let server;
+      let customer;
+      const preCreate = sinon.spy((req, res, next) => next());
+      const preUpdate = sinon.spy((req, res, next) => next());
+
+      before((done) => {
+        setup((err) => {
+          if (err) {
+            return done(err);
+          }
+
+          serve(app, db.models.Customer, {
+            upsert: true,
+            preCreate,
+            preUpdate,
+            restify: app.isRestify,
+          });
+
+          db.models.Customer.create({
+            name: "Bob",
+          })
+            .then((createdCustomer) => {
+              customer = createdCustomer;
+              server = app.listen(testPort, done);
+            })
+            .catch(done);
+        });
+      });
+
+      beforeEach(() => {
+        preCreate.resetHistory();
+        preUpdate.resetHistory();
+      });
+
+      after((done) => {
+        dismantle(app, server, done);
+      });
+
+      updateMethods.forEach((method) => {
+        it(`${method} /Customer/:id 200 - creates a document that does not exist`, (done) => {
+          const id = newId();
+
+          request(
+            {
+              method,
+              url: `${testUrl}/api/v1/Customer/${id}`,
+              json: {
+                name: `Created with ${method}`,
+              },
+            },
+            (err, res, body) => {
+              assert.ok(!err);
+              // Not 201: the request is answered as an update
+              assert.equal(res.statusCode, 200);
+              assert.equal(body._id, id);
+              assert.equal(body.name, `Created with ${method}`);
+
+              db.models.Customer.findById(id)
+                .lean()
+                .then((created) => {
+                  assert.equal(created.name, `Created with ${method}`);
+                  done();
+                })
+                .catch(done);
+            }
+          );
+        });
+      });
+
+      it("PATCH /Customer/:id 200 - updates a document that exists", (done) => {
+        db.models.Customer.countDocuments()
+          .then((before) => {
+            request.patch(
+              {
+                url: `${testUrl}/api/v1/Customer/${customer._id}`,
+                json: {
+                  age: 12,
+                },
+              },
+              (err, res, body) => {
+                assert.ok(!err);
+                assert.equal(res.statusCode, 200);
+                assert.equal(body.name, "Bob");
+                assert.equal(body.age, 12);
+
+                db.models.Customer.countDocuments()
+                  .then((after) => {
+                    assert.equal(after, before);
+                    done();
+                  })
+                  .catch(done);
+              }
+            );
+          })
+          .catch(done);
+      });
+
+      it("PATCH /Customer/:id 200 - runs preUpdate, not preCreate, for a document it creates", (done) => {
+        request.patch(
+          {
+            url: `${testUrl}/api/v1/Customer/${newId()}`,
+            json: {
+              name: "Created through the hooks",
+            },
+          },
+          (err, res) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 200);
+            sinon.assert.calledOnce(preUpdate);
+            sinon.assert.notCalled(preCreate);
+            done();
+          }
+        );
+      });
+
+      // An update only validates the fields it sets, POST /Customer would
+      // answer 400 here
+      it("PATCH /Customer/:id 200 - creates a document without its required fields", (done) => {
+        const id = newId();
+
+        request.patch(
+          {
+            url: `${testUrl}/api/v1/Customer/${id}`,
+            json: {
+              age: 12,
+            },
+          },
+          (err, res, body) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 200);
+            assert.equal(body._id, id);
+            assert.equal(body.name, undefined);
+            done();
+          }
+        );
+      });
+
+      it("PATCH /Customer/:id 404 - does not create a document for an invalid id", (done) => {
+        request.patch(
+          {
+            url: `${testUrl}/api/v1/Customer/invalid-id`,
+            json: {
+              name: "Invalid",
+            },
+          },
+          (err, res) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 404);
+            done();
+          }
+        );
+      });
+    });
+
+    describe("with runValidators", () => {
+      let app = createFn();
+      let server;
+
+      before((done) => {
+        setup((err) => {
+          if (err) {
+            return done(err);
+          }
+
+          serve(app, db.models.Customer, {
+            upsert: true,
+            runValidators: true,
+            restify: app.isRestify,
+          });
+
+          server = app.listen(testPort, done);
+        });
+      });
+
+      after((done) => {
+        dismantle(app, server, done);
+      });
+
+      it("PATCH /Customer/:id 400 - validates the fields of the request", (done) => {
+        const id = newId();
+
+        request.patch(
+          {
+            url: `${testUrl}/api/v1/Customer/${id}`,
+            json: {
+              name: "",
+            },
+          },
+          (err, res) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 400);
+
+            db.models.Customer.findById(id)
+              .lean()
+              .then((created) => {
+                assert.equal(created, null);
+                done();
+              })
+              .catch(done);
+          }
+        );
+      });
+
+      // The validators of an update do not know of the fields it leaves out
+      it("PATCH /Customer/:id 200 - still creates a document without its required fields", (done) => {
+        const id = newId();
+
+        request.patch(
+          {
+            url: `${testUrl}/api/v1/Customer/${id}`,
+            json: {
+              age: 12,
+            },
+          },
+          (err, res, body) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 200);
+            assert.equal(body._id, id);
+            assert.equal(body.name, undefined);
+            done();
+          }
+        );
+      });
+    });
+
+    describe("without findOneAndUpdate", () => {
+      let app = createFn();
+      let server;
+
+      before((done) => {
+        setup((err) => {
+          if (err) {
+            return done(err);
+          }
+
+          serve(app, db.models.Customer, {
+            upsert: true,
+            findOneAndUpdate: false,
+            restify: app.isRestify,
+          });
+
+          server = app.listen(testPort, done);
+        });
+      });
+
+      after((done) => {
+        dismantle(app, server, done);
+      });
+
+      it("PATCH /Customer/:id 404 - does not create a document", (done) => {
+        const id = newId();
+
+        request.patch(
+          {
+            url: `${testUrl}/api/v1/Customer/${id}`,
+            json: {
+              name: "Not created",
+            },
+          },
+          (err, res) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 404);
+
+            db.models.Customer.findById(id)
+              .lean()
+              .then((created) => {
+                assert.equal(created, null);
+                done();
+              })
+              .catch(done);
+          }
+        );
+      });
+    });
+
+    describe("with contextFilter", () => {
+      let app = createFn();
+      let server;
+      let hidden;
+
+      before((done) => {
+        setup((err) => {
+          if (err) {
+            return done(err);
+          }
+
+          serve(app, db.models.Customer, {
+            upsert: true,
+            contextFilter: (model, req, done) =>
+              done(model.find({ address: "visible" })),
+            restify: app.isRestify,
+          });
+
+          db.models.Customer.create({
+            name: "Hidden",
+            address: "hidden",
+          })
+            .then((createdCustomer) => {
+              hidden = createdCustomer;
+              server = app.listen(testPort, done);
+            })
+            .catch(done);
+        });
+      });
+
+      after((done) => {
+        dismantle(app, server, done);
+      });
+
+      it("PATCH /Customer/:id 200 - creates a document that matches the filter", (done) => {
+        request.patch(
+          {
+            url: `${testUrl}/api/v1/Customer/${newId()}`,
+            json: {
+              name: "Created in the context",
+            },
+          },
+          (err, res, body) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 200);
+            assert.equal(body.address, "visible");
+            done();
+          }
+        );
+      });
+
+      // The document is not found through the filter, and creating it fails
+      // on its id
+      it("PATCH /Customer/:id 400 - does not change a document the filter hides", (done) => {
+        request.patch(
+          {
+            url: `${testUrl}/api/v1/Customer/${hidden._id}`,
+            json: {
+              age: 12,
+            },
+          },
+          (err, res) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 400);
+
+            db.models.Customer.findById(hidden._id)
+              .lean()
+              .then((unchanged) => {
+                assert.equal(unchanged.address, "hidden");
+                assert.equal(unchanged.age, undefined);
+                done();
+              })
+              .catch(done);
+          }
+        );
+      });
     });
   });
 
