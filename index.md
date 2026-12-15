@@ -210,6 +210,7 @@ const uri = restify.serve(router, model[, options])
 - [lean](#lean)
 - [findOneAndUpdate](#findoneandupdate)
 - [findOneAndRemove](#findoneandremove)
+- [updateDeep](#updatedeep)
 - [preMiddleware](#premiddleware)
 - [preCreate](#precreate)
 - [preRead](#preread)
@@ -366,6 +367,60 @@ Whether to use `.findOneAndUpdate()` or `.findById()` and then `.save()`, allowi
 <span class="label label-primary" title="type">boolean</span><span class="label label-success" title="default">true</span>
 
 Whether to use `.findOneAndRemove()` or `.findById()` and then `.remove()`, allowing document middleware to be called. For more information regarding mongoose middleware, [read the docs](http://mongoosejs.com/docs/middleware.html).
+
+#### updateDeep
+<span class="label label-primary" title="type">boolean</span><span class="label label-success" title="default">true</span><span class="label label-info" title="version">9.0.4</span>
+
+Whether an update merges a nested object of the request into the stored one, or replaces it.
+
+With `true`, the default, only the fields the request names are written. An update with `{ info: { bmi: 22 } }` writes `info.bmi` and leaves every other field of `info` as it is. A field of a nested object can not be removed this way.
+
+With `false`, a nested object of the request replaces the stored one: the fields of `info` the request leaves out are removed. Fields at the top level of the document are not affected, they are only written if the request names them.
+
+In both cases a key with dots, `{ "info.bmi": 22 }`, writes that one field. The option applies to `POST`, `PUT` and `PATCH /Model/:id`, with every value of [findOneAndUpdate](#findoneandupdate).
+
+> With `updateDeep: false`, a request replaces nested objects that hold [private](#private) or [protected](#protected) fields as well. A client without access can not set such a field, it is left out of the request, but the nested object is stored without it: the value is lost. Keep the default if a nested object has private or protected fields that clients without access update.
+
+##### Example
+
+```js
+restify.serve(router, Customer, {
+  updateDeep: false
+})
+```
+
+The stored document
+
+```js
+{
+  name: 'Bob',
+  info: {
+    bmi: 33,
+    weight: 100
+  }
+}
+```
+
+after `PATCH /Customer/:id` with `{ "info": { "bmi": 22 } }`
+
+```js
+// updateDeep: true
+{
+  name: 'Bob',
+  info: {
+    bmi: 22,
+    weight: 100
+  }
+}
+
+// updateDeep: false
+{
+  name: 'Bob',
+  info: {
+    bmi: 22
+  }
+}
+```
 
 #### preMiddleware
 <span class="label label-primary" title="type">(req, res, next) => {}</span>
