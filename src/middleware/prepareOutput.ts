@@ -74,10 +74,16 @@ export function getPrepareOutputHandler(
         });
       }
 
-      if (options.totalCountHeader && typeof req.erm.totalCount === "number") {
+      // A function is called by the operation, which leaves its answer here
+      const totalCountHeader =
+        typeof options.totalCountHeader === "function"
+          ? req.erm.totalCountHeader
+          : options.totalCountHeader;
+
+      if (totalCountHeader && typeof req.erm.totalCount === "number") {
         res.header(
-          typeof options.totalCountHeader === "string"
-            ? options.totalCountHeader
+          typeof totalCountHeader === "string"
+            ? totalCountHeader
             : "X-Total-Count",
           `${req.erm.totalCount}`
         );

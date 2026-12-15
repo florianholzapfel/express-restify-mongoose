@@ -1,5 +1,18 @@
 # Changelog
 
+### Unreleased
+
+- `totalCountHeader` can be a function, to decide for each request whether the total count is sent. It is called with the request, once for each `GET /Model`, and returns what the option accepts otherwise: `true` for `X-Total-Count`, a string to name the header, `false` to send none. With `false` the count query is not run, which is what it is for: the count of a large collection can cost more than the page that is read.
+
+  ```js
+  serve(app, Customer, {
+    // No count for requests that do not filter
+    totalCountHeader: (req) => Boolean(req.erm.query?.query),
+  });
+  ```
+
+  The function is not called for `distinct` queries, which never send a count.
+
 ### 9.0.21
 
 - **security:** private and protected fields are now removed from populated documents of a model that is not served. Only the fields of served models were known, so with `author: { type: ObjectId, ref: "Account" }` and `Account` not passed to `serve`, `GET /Post?populate=author` returned the accounts as stored, including the fields their schema marks with `access: "private"`. `populate.match` and `populate.options.sort` on such a field were accepted as well. — CWE-200. [GHSA-748f-2w33-q4q4]
