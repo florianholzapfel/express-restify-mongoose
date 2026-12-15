@@ -12,6 +12,7 @@ import middlewareTests from "./integration/middleware.mjs";
 import optionsTests from "./integration/options.mjs";
 import populateFilterTests from "./integration/populateFilter.mjs";
 import readTests from "./integration/read.mjs";
+import updateOperatorsTests from "./integration/updateOperators.mjs";
 import updateTests from "./integration/update.mjs";
 import virtualsTests from "./integration/virtuals.mjs";
 
@@ -59,6 +60,7 @@ function runTests(createFn) {
     createTests(createFn, setup, dismantle);
     readTests(createFn, setup, dismantle);
     updateTests(createFn, setup, dismantle);
+    updateOperatorsTests(createFn, setup, dismantle);
     deleteTests(createFn, setup, dismantle);
     accessTests(createFn, setup, dismantle);
     contextFilterTests(createFn, setup, dismantle);

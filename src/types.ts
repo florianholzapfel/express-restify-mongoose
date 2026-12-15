@@ -58,6 +58,15 @@ export type Method =
   | "delete"
   | "deleteOne";
 
+// The update operators a PATCH request may use, see the updateOperators option
+export type UpdateOperator =
+  | "$set"
+  | "$unset"
+  | "$inc"
+  | "$push"
+  | "$addToSet"
+  | "$pull";
+
 export type Options = {
   prefix: `/${string}`;
   version: `/v${number}`;
@@ -88,6 +97,7 @@ export type Options = {
   preUpdate: RequestHandler | RequestHandler[];
   preDelete: RequestHandler | RequestHandler[];
   updateDeep: boolean;
+  updateOperators: UpdateOperator[];
   methods: Method[];
   access?: (req: Request) => Access | Promise<Access>;
   contextFilter: (

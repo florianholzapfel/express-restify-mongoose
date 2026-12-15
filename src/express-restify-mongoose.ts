@@ -14,6 +14,7 @@ import { operations } from "./operations.js";
 import { Filter } from "./resource_filter.js";
 import { getSchemaAccess } from "./schemaAccess.js";
 import { Access, Method, Options } from "./types";
+import { getUpdateOperators } from "./updateOperators.js";
 
 const allMethods: readonly Method[] = [
   "get",
@@ -50,6 +51,7 @@ const defaultOptions: Omit<Options, "contextFilter" | "outputFn" | "onError"> =
     preUpdate: [],
     preDelete: [],
     updateDeep: true,
+    updateOperators: [],
     methods: [...allMethods],
   };
 
@@ -100,6 +102,17 @@ export function serve(
   };
 
   const methods = getMethods(serveOptions.methods);
+
+  if (
+    getUpdateOperators(serveOptions.updateOperators).size > 0 &&
+    !serveOptions.findOneAndUpdate
+  ) {
+    // The document is loaded and saved then, there is no update to pass
+    // the operators to
+    throw new TypeError(
+      "express-restify-mongoose: the updateOperators option needs findOneAndUpdate"
+    );
+  }
 
   const schemaAccess = getSchemaAccess(model.schema);
 
@@ -334,6 +347,7 @@ export type {
   Options,
   OutputFn,
   ReadPreference,
+  UpdateOperator,
 } from "./types";
 export type { QueryOptions } from "./getQuerySchema.js";
 
