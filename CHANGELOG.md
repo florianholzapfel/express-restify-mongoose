@@ -47,6 +47,11 @@
 
 - **fix:** `GET /Model/:id/shallow` works on a route served with `lean: false`, it was answered with an error. On such a route the response includes the virtuals the schema asks for in `toObject`, like `GET /Model/:id`.
 
+- **fix:** a field with an alias is updated when a document is read and sent back. A document that is converted with virtuals, on a route with `lean: false`, has the value of a field once more under its alias: with `startDate: { type: Date, alias: "startRound1" }`, a client that changed `startDate` sent the old value as `startRound1` along with it. The alias was assigned last, so the request was answered with `200` and the old value was kept. [#387](https://github.com/florianholzapfel/express-restify-mongoose/issues/387)
+  - a body that has a field and its alias is now written with the value of the field, whatever the order of the keys. This holds for `POST /Model` and for `POST`, `PUT` and `PATCH /Model/:id`, for the aliases of nested paths and for those of subdocuments, single ones and those in an array.
+  - the document itself was affected on routes with `findOneAndUpdate: false`, its subdocuments on every route.
+  - a body that only has the alias is written as before.
+
 ### 9.0.21
 
 - **security:** private and protected fields are now removed from populated documents of a model that is not served. Only the fields of served models were known, so with `author: { type: ObjectId, ref: "Account" }` and `Account` not passed to `serve`, `GET /Post?populate=author` returned the accounts as stored, including the fields their schema marks with `access: "private"`. `populate.match` and `populate.options.sort` on such a field were accepted as well. — CWE-200. [GHSA-748f-2w33-q4q4]

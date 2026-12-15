@@ -2,6 +2,7 @@ import { Request, RequestHandler } from "express";
 import { STATUS_CODES } from "http";
 import isPlainObject from "lodash.isplainobject";
 import mongoose from "mongoose";
+import { withoutShadowingAliases } from "./aliasedFields.js";
 import { getBuildQuery } from "./buildQuery.js";
 import { getErrorHandler } from "./errorHandler.js";
 import { moredots } from "./moredots.js";
@@ -344,6 +345,8 @@ export function operations(
       delete req.body[contextModel.schema.options.versionKey];
     }
 
+    req.body = withoutShadowingAliases(contextModel.schema, req.body);
+
     contextModel
       .create(req.body)
       .then((item) => {
@@ -365,7 +368,8 @@ export function operations(
       return errorHandler(new Error('Model is undefined.'), req, res, next);
     }
 
-    const versionKey = contextModel.schema.options.versionKey;
+    const schema = contextModel.schema;
+    const versionKey = schema.options.versionKey;
 
     // The type of a path that holds one reference, or the type of the
     // elements of an array of references. Mongoose 6 names it ObjectID,
@@ -433,7 +437,7 @@ export function operations(
     }
 
     function cleanSet(body: Record<string, unknown>) {
-      const cleanBody = depopulate(body);
+      const cleanBody = depopulate(withoutShadowingAliases(schema, body));
 
       return options.updateDeep ? moredots(cleanBody) : cleanBody;
     }

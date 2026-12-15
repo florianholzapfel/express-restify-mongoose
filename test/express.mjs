@@ -3,6 +3,7 @@ import express from "express";
 import methodOverride from "method-override";
 
 import accessTests from "./integration/access.mjs";
+import aliasedFieldsTests from "./integration/aliasedFields.mjs";
 import contextFilterTests from "./integration/contextFilter.mjs";
 import createTests from "./integration/create.mjs";
 import deleteTests from "./integration/delete.mjs";
@@ -63,6 +64,7 @@ function runTests(createFn) {
     updateOperatorsTests(createFn, setup, dismantle);
     deleteTests(createFn, setup, dismantle);
     accessTests(createFn, setup, dismantle);
+    aliasedFieldsTests(createFn, setup, dismantle);
     contextFilterTests(createFn, setup, dismantle);
     hardeningTests(createFn, setup, dismantle);
     hookTests(createFn, setup, dismantle);
