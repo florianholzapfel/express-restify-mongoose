@@ -2,6 +2,23 @@
 
 ### Unreleased
 
+- new option `updateOperators`, the update operators `PATCH /Model/:id` accepts: `$set`, `$unset`, `$inc`, `$push`, `$addToSet` and `$pull`. Without it, the default, a body is a document as before. [#224](https://github.com/florianholzapfel/express-restify-mongoose/issues/224)
+
+  ```js
+  serve(app, Customer, { updateOperators: ["$unset", "$inc", "$addToSet"] });
+
+  // PATCH /Customer/:id
+  // { "$unset": { "comment": "" }, "$inc": { "visits": 1 }, "$addToSet": { "tags": "new" } }
+  ```
+
+  - a body is either a document or made of operators. A body that mixes both, an operator that is not in the option and an operator on `POST` or `PUT /Model/:id` are answered with `400` and the message `invalid_update_operators`.
+  - private and protected fields are left out as they are from a document: a path that writes one, the fields of an element that `$push` and `$addToSet` add, and for `$unset` and `$inc` a parent of one as well. `_id` and the version key are not written.
+  - `$addToSet` does not add to an array whose elements have a private or protected field: the elements are compared as they are stored, and whether a value is added would tell what the field holds. `$pull` removes an element with such a field, as a document that sets the array does.
+  - `$push` and `$addToSet` take a value or `$each`, none of the other modifiers. The condition of `$pull` is a value, a list of values with `$in` or the keys of an element compared to values, no other query operator, and a condition on a private or protected field is answered with `400`.
+  - `$set` goes through what a document goes through, `updateDeep` included.
+  - `$inc` is not checked by `runValidators`: the validators of an update do not run for it, a `min` or `max` of the schema does not hold.
+  - the option needs `findOneAndUpdate`, `serve` throws without it and on an operator it does not know.
+
 - `totalCountHeader` can be a function, to decide for each request whether the total count is sent. It is called with the request, once for each `GET /Model`, and returns what the option accepts otherwise: `true` for `X-Total-Count`, a string to name the header, `false` to send none. With `false` the count query is not run, which is what it is for: the count of a large collection can cost more than the page that is read.
 
   ```js
