@@ -13,6 +13,11 @@
 
   The function is not called for `distinct` queries, which never send a count.
 
+- new option `methods`, the routes `serve` registers for a model. A route that is left out does not exist: the request is answered by the application, with `404` on express, instead of by a middleware of the route. By default all routes are registered, as before.
+  - the names are `get` (`GET /Model`), `getCount` (`GET /Model/count`), `getOne` (`GET /Model/:id`), `getShallow` (`GET /Model/:id/shallow`), `post` (`POST /Model`), `postOne` (`POST /Model/:id`), `put` (`PUT /Model/:id`), `patch` (`PATCH /Model/:id`), `delete` (`DELETE /Model`) and `deleteOne` (`DELETE /Model/:id`). `serve(app, Customer, { methods: ["get", "getCount", "getOne"] })` serves a model read-only.
+  - `serve` throws on a name it does not know, a name with a typo would otherwise leave out a route unnoticed. The order of the names does not matter.
+  - without `getCount`, `GET /Model/count` is a request for the document with the id `count` if `getOne` is registered.
+
 ### 9.0.21
 
 - **security:** private and protected fields are now removed from populated documents of a model that is not served. Only the fields of served models were known, so with `author: { type: ObjectId, ref: "Account" }` and `Account` not passed to `serve`, `GET /Post?populate=author` returned the accounts as stored, including the fields their schema marks with `access: "private"`. `populate.match` and `populate.options.sort` on such a field were accepted as well. — CWE-200. [GHSA-748f-2w33-q4q4]
