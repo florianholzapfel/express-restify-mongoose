@@ -85,16 +85,21 @@ export function getPrepareOutputHandler(
 
       const promise = options.outputFn(req, res);
 
-      if (options.postProcess) {
-        if (promise && typeof promise.then === "function") {
-          promise
-            .then(() => {
-              options.postProcess?.(req, res);
-            })
-            .catch((err) => errorHandler(err, req, res, next));
-        } else {
-          options.postProcess(req, res);
-        }
+      if (promise && typeof promise.then === "function") {
+        promise
+          .then(() => {
+            options.postProcess?.(req, res);
+          })
+          .catch((err) => {
+            // Once the response has started, onError can not send another
+            if (res.headersSent) {
+              return next(err);
+            }
+
+            errorHandler(err, req, res, next);
+          });
+      } else if (options.postProcess) {
+        options.postProcess(req, res);
       }
     };
 

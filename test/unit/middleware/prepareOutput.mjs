@@ -1,3 +1,4 @@
+import assert from "assert";
 import sinon from "sinon";
 import { getPrepareOutputHandler } from "../../../dist/middleware/prepareOutput.js";
 
@@ -15,6 +16,7 @@ describe("prepareOutput", () => {
     outputFn.resetHistory();
     outputFnPromise.resetHistory();
     next.resetHistory();
+    postProcess.resetHistory();
   });
 
   it("calls outputFn with default options and no post* middleware", () => {
@@ -77,7 +79,7 @@ describe("prepareOutput", () => {
     sinon.assert.notCalled(next);
   });
 
-  it("calls postProcess with default options and no post* middleware (async outputFn)", () => {
+  it("calls postProcess with default options and no post* middleware (async outputFn)", async () => {
     let req = {
       method: "GET",
       erm: {},
@@ -91,11 +93,57 @@ describe("prepareOutput", () => {
 
     getPrepareOutputHandler(options)(req, {}, next);
 
+    await new Promise((resolve) => setImmediate(resolve));
+
     sinon.assert.calledOnce(outputFnPromise);
     sinon.assert.calledWithExactly(outputFnPromise, req, {});
     sinon.assert.calledOnce(postProcess);
     sinon.assert.calledWithExactly(postProcess, req, {});
     sinon.assert.notCalled(onError);
     sinon.assert.notCalled(next);
+  });
+
+  it("calls onError when an async outputFn rejects", async () => {
+    let err = new Error("output failed");
+    let req = {
+      method: "GET",
+      erm: {},
+    };
+
+    let options = {
+      onError: onError,
+      outputFn: () => Promise.reject(err),
+    };
+
+    getPrepareOutputHandler(options)(req, {}, next);
+
+    await new Promise((resolve) => setImmediate(resolve));
+
+    sinon.assert.calledOnce(onError);
+    sinon.assert.calledWith(onError, err, req);
+    assert.equal(req.erm.statusCode, 400);
+    sinon.assert.notCalled(next);
+  });
+
+  it("passes the error to next when the response has already started", async () => {
+    let err = new Error("output failed");
+    let req = {
+      method: "GET",
+      erm: {},
+    };
+    let res = { headersSent: true };
+
+    let options = {
+      onError: onError,
+      outputFn: () => Promise.reject(err),
+    };
+
+    getPrepareOutputHandler(options)(req, res, next);
+
+    await new Promise((resolve) => setImmediate(resolve));
+
+    sinon.assert.notCalled(onError);
+    sinon.assert.calledOnce(next);
+    sinon.assert.calledWithExactly(next, err);
   });
 });
