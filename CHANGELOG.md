@@ -1,6 +1,6 @@
 # Changelog
 
-### Unreleased
+### 9.1.0
 
 - new option `updateOperators`, the update operators `PATCH /Model/:id` accepts: `$set`, `$unset`, `$inc`, `$push`, `$addToSet` and `$pull`. Without it, the default, a body is a document as before. [#224](https://github.com/florianholzapfel/express-restify-mongoose/issues/224)
 
