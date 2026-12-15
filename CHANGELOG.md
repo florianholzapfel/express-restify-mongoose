@@ -40,8 +40,11 @@
   - the document is created without the required fields the request leaves out, with `runValidators` as well: the validators of an update only know the fields it sets.
   - it has no effect with `findOneAndUpdate: false`.
   - with a `contextFilter`, the document is created with the fields the filter compares for equality. A request for a document the filter hides is answered with `400` and the duplicate key error of the database.
+
 - **fix:** a sort object with `asc`, `desc`, `ascending` or `descending` as its direction now sorts: `sort={"name":"desc"}` or `sort[name]=desc`. The query schema accepted these words, but such a request was answered with `400`.
+
 - **fix:** an update whose body holds populated references keeps the plain ids of an array that mixes ids and populated documents, they were dropped, and accepts a populated reference below a nested path, which was answered with `400` or, with `findOneAndUpdate: false`, ignored. A `null` in an array of references no longer throws, it is stored as mongoose casts it.
+
 - **fix:** `GET /Model/:id/shallow` works on a route served with `lean: false`, it was answered with an error. On such a route the response includes the virtuals the schema asks for in `toObject`, like `GET /Model/:id`.
 
 ### 9.0.21
