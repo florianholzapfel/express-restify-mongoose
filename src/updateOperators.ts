@@ -1,6 +1,6 @@
 import isPlainObject from "lodash.isplainobject";
-import { Filter } from "./resource_filter.js";
-import { Access, FilteredKeys, UpdateOperator } from "./types";
+import { Filter, Scope } from "./resource_filter.js";
+import { UpdateOperator } from "./types";
 
 /**
  * The update operators a PATCH request may use when the `updateOperators`
@@ -19,12 +19,6 @@ export const supportedUpdateOperators: readonly UpdateOperator[] = [
 ];
 
 export const INVALID_UPDATE_OPERATORS = "invalid_update_operators";
-
-type Scope = {
-  access: Access;
-  modelName: string;
-  filteredKeys?: FilteredKeys | undefined;
-};
 
 type Update = Partial<Record<UpdateOperator, Record<string, unknown>>>;
 

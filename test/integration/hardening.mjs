@@ -54,6 +54,10 @@ export default function (createFn, setup, dismantle) {
     audit: {
       owner: { type: Schema.Types.ObjectId, ref: "HardeningAccount" },
     },
+    // The model depends on the document
+    subject: { type: Schema.Types.ObjectId, refPath: "subjectModel" },
+    subjectModel: String,
+    creator: { type: Schema.Types.ObjectId, ref: () => "HardeningAccount" },
   });
 
   PostSchema.pre(
@@ -102,6 +106,36 @@ export default function (createFn, setup, dismantle) {
     );
 
   const Tenant = model("HardeningTenant", new Schema({ name: String }));
+
+  // The model modelFactory picks, on a connection of its own. It is never
+  // served, and neither is the model it refers to.
+  const tenantConnection = mongoose.createConnection();
+
+  const TenantContact = tenantConnection.model(
+    "HardeningTenantContact",
+    new Schema({
+      name: String,
+      password: { type: String, access: "private" },
+    })
+  );
+
+  const TenantRecord = tenantConnection.model(
+    "HardeningTenantRecord",
+    new Schema({
+      name: String,
+      secret: { type: String, access: "private" },
+      internal: { type: String, access: "protected" },
+      tags: { type: [String], access: "private" },
+      contact: { type: Schema.Types.ObjectId, ref: "HardeningTenantContact" },
+      subject: { type: Schema.Types.ObjectId, refPath: "subjectModel" },
+      subjectModel: String,
+    })
+  );
+
+  TenantRecord.discriminator(
+    "HardeningTenantSpecialRecord",
+    new Schema({ pin: { type: String, access: "private" } })
+  );
 
   async function get(path, headers = {}) {
     const response = await fetch(`${testUrl}/${path}`, { headers });
@@ -152,6 +186,23 @@ export default function (createFn, setup, dismantle) {
         serve(app, Vehicle, { ...options, private: ["internal"] });
         serve(app, Car, options);
 
+        const modelFactory = { getModel: () => TenantRecord };
+
+        serve(app, Tenant, { ...options, name: "FactoryTenant", modelFactory });
+        serve(app, Tenant, {
+          ...options,
+          name: "FactoryDocumentTenant",
+          modelFactory,
+          lean: false,
+          findOneAndUpdate: false,
+        });
+        serve(app, Tenant, {
+          ...options,
+          name: "FactoryOperatorTenant",
+          modelFactory,
+          updateOperators: ["$set", "$unset", "$push"],
+        });
+
         serve(app, Tenant, {
           ...options,
           name: "ThrowingTenant",
@@ -184,7 +235,12 @@ export default function (createFn, setup, dismantle) {
           },
         });
 
-        server = app.listen(testPort, done);
+        tenantConnection
+          .openUri(process.env.MONGO_URL || "mongodb://localhost/database")
+          .then(() => {
+            server = app.listen(testPort, done);
+          })
+          .catch(done);
       });
     });
 
@@ -206,6 +262,9 @@ export default function (createFn, setup, dismantle) {
         owner: owner._id,
         contributors: [owner._id, eve._id],
         audit: { owner: account._id },
+        subject: account._id,
+        subjectModel: "HardeningAccount",
+        creator: account._id,
       });
 
       const hiddenPost = await Post.create({ title: "Kite", owner: eve._id });
@@ -222,7 +281,10 @@ export default function (createFn, setup, dismantle) {
     });
 
     after((done) => {
-      dismantle(app, server, done);
+      tenantConnection
+        .close()
+        .then(() => dismantle(app, server, done))
+        .catch(done);
     });
 
     describe("populate of a model that is not served", () => {
@@ -270,6 +332,46 @@ export default function (createFn, setup, dismantle) {
         );
 
         assert.equal(status, 400);
+      });
+    });
+
+    // See GHSA-f6jq-cpcv-c372
+    describe("populate of a model that is not served and depends on the document", () => {
+      const sled = (posts) => posts.find(({ title }) => title === "Sled");
+
+      ["subject", "creator"].forEach((path) => {
+        it(`GET /HardeningPost?populate=${path} 200 - excludes the fields its schema marks`, async () => {
+          const { status, text, body } = await get(
+            `HardeningPost?populate=${path}`
+          );
+
+          assert.equal(status, 200);
+          assert.equal(sled(body)[path].login, "bob");
+          assert.ok(!text.includes(password));
+        });
+
+        it(`GET /HardeningPost?populate=${path} 200 - private access includes them`, async () => {
+          const { body } = await get(`HardeningPost?populate=${path}`, {
+            "x-access": "private",
+          });
+
+          assert.equal(sled(body)[path].password, password);
+        });
+
+        it(`GET /HardeningPost?populate=${path} 400 - populate.match and sort on such a field`, async () => {
+          for (const option of [
+            { match: { password: { $gte: "s" } } },
+            { options: { sort: { password: 1 } } },
+          ]) {
+            const populate = JSON.stringify({ path, ...option });
+
+            const { status } = await get(
+              `HardeningPost?populate=${encodeURIComponent(populate)}`
+            );
+
+            assert.equal(status, 400);
+          }
+        });
       });
     });
 
@@ -686,6 +788,162 @@ export default function (createFn, setup, dismantle) {
 
           assert.equal(status, 500);
           assert.equal(body.message, "unknown tenant");
+        });
+      });
+
+      // See GHSA-f6jq-cpcv-c372
+      describe("a model with other fields than the served one", () => {
+        let id;
+
+        const send = async (method, path, body) => {
+          const response = await fetch(`${testUrl}/${path}`, {
+            method,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+
+          return { status: response.status, text: await response.text() };
+        };
+
+        const param = (value) => encodeURIComponent(JSON.stringify(value));
+
+        beforeEach(async () => {
+          await TenantContact.deleteMany();
+          await TenantRecord.deleteMany();
+
+          const contact = await TenantContact.create({ name: "Bob", password });
+
+          const record = await TenantRecord.create({
+            __t: "HardeningTenantSpecialRecord",
+            name: "Ann",
+            secret,
+            internal,
+            pin,
+            tags: [token],
+            contact: contact._id,
+            subject: contact._id,
+            subjectModel: "HardeningTenantContact",
+          });
+
+          id = record._id;
+        });
+
+        const assertHidden = (text) => {
+          [secret, internal, pin, token, password].forEach((value) =>
+            assert.ok(!text.includes(value), value)
+          );
+        };
+
+        ["FactoryTenant", "FactoryDocumentTenant"].forEach((name) => {
+          it(`GET /${name} 200 - excludes the fields of the model`, async () => {
+            for (const path of [name, `${name}/${id}`, `${name}/${id}/shallow`]) {
+              const { status, text } = await get(path);
+
+              assert.equal(status, 200);
+              assert.ok(text.includes("Ann"));
+              assertHidden(text);
+            }
+          });
+
+          it(`GET /${name} 200 - depends on the access`, async () => {
+            const asProtected = await get(name, { "x-access": "protected" });
+
+            assert.equal(asProtected.body[0].internal, internal);
+            assert.equal(asProtected.body[0].secret, undefined);
+
+            const asPrivate = await get(name, { "x-access": "private" });
+
+            assert.equal(asPrivate.body[0].secret, secret);
+            assert.equal(asPrivate.body[0].pin, pin);
+          });
+
+          ["contact", "subject"].forEach((path) => {
+            it(`GET /${name}?populate=${path} 200 - excludes the fields of a populated model`, async () => {
+              const { status, text, body } = await get(
+                `${name}?populate=${path}`
+              );
+
+              assert.equal(status, 200);
+              assert.equal(body[0][path].name, "Bob");
+              assertHidden(text);
+            });
+
+            it(`GET /${name} 400 - populate.match on ${path}`, async () => {
+              const { status } = await get(
+                `${name}?populate=${param({ path, match: { password } })}`
+              );
+
+              assert.equal(status, 400);
+            });
+          });
+
+          it(`GET /${name} - is not queried, sorted or listed by them`, async () => {
+            for (const path of [
+              `${name}?query=${param({ secret })}`,
+              `${name}?query=${param({ pin })}`,
+              `${name}/count?query=${param({ secret })}`,
+              `${name}?sort=secret`,
+            ]) {
+              assert.equal((await get(path)).status, 400, path);
+            }
+
+            assert.deepEqual((await get(`${name}?distinct=secret`)).body, []);
+          });
+
+          it(`DELETE /${name} 400 - is not deleted by them`, async () => {
+            const { status } = await send(
+              "DELETE",
+              `${name}?query=${param({ secret })}`
+            );
+
+            assert.equal(status, 400);
+            assert.equal(await TenantRecord.countDocuments(), 1);
+          });
+
+          it(`POST and PATCH /${name} - do not write them`, async () => {
+            const body = { name: "Dee", secret: "written", internal: "written" };
+
+            const created = await send("POST", name, body);
+
+            assert.equal(created.status, 201);
+            assert.ok(!created.text.includes("written"));
+
+            const updated = await send("PATCH", `${name}/${id}`, body);
+
+            assert.equal(updated.status, 200);
+            assertHidden(updated.text);
+
+            const records = await TenantRecord.find().lean();
+
+            assert.equal(records.length, 2);
+            records.forEach((record) => {
+              assert.equal(record.name, "Dee");
+              assert.notEqual(record.secret, "written");
+              assert.notEqual(record.internal, "written");
+            });
+          });
+        });
+
+        it("PATCH /FactoryOperatorTenant 200 - update operators do not write them", async () => {
+          const { status, text } = await send(
+            "PATCH",
+            `FactoryOperatorTenant/${id}`,
+            {
+              $set: { name: "Dee", secret: "written" },
+              $unset: { internal: "" },
+              $push: { tags: "written" },
+            }
+          );
+
+          assert.equal(status, 200);
+          assertHidden(text);
+
+          const record = await TenantRecord.findById(id).lean();
+
+          assert.equal(record.name, "Dee");
+          assert.equal(record.secret, secret);
+          assert.equal(record.internal, internal);
+          assert.deepEqual(record.tags, [token]);
         });
       });
     });

@@ -1,6 +1,6 @@
 import { Request } from "express";
 import mongoose from "mongoose";
-import { Filter } from "./resource_filter.js";
+import { Filter, ModelReference } from "./resource_filter.js";
 import { Options } from "./types";
 
 type PopulateItem = {
@@ -61,7 +61,7 @@ function getConditions(
 export function getApplyPopulateContext(filter: Filter, modelName: string) {
   async function apply(
     populate: unknown,
-    parentModelName: string | undefined,
+    parent: ModelReference,
     req: Request
   ): Promise<PopulateItem[]> {
     const items = (Array.isArray(populate) ? populate : [populate]).filter(
@@ -76,7 +76,11 @@ export function getApplyPopulateContext(filter: Filter, modelName: string) {
           .split(/\s+/)
           .filter(Boolean)
           .map(async (path) => {
-            const model = filter.getPopulatedModel(parentModelName, path);
+            const populated = filter.getPopulated(parent, path);
+
+            // The served model, its filters are written for that one
+            const model =
+              populated.modelName && filter.getModel(populated.modelName);
 
             const conditions = model
               ? (
@@ -99,11 +103,7 @@ export function getApplyPopulateContext(filter: Filter, modelName: string) {
             }
 
             if (item.populate) {
-              result.populate = await apply(
-                item.populate,
-                model?.modelName,
-                req
-              );
+              result.populate = await apply(item.populate, populated, req);
             }
 
             return result;
@@ -122,6 +122,10 @@ export function getApplyPopulateContext(filter: Filter, modelName: string) {
     }
 
     // @ts-expect-error a nested populate is now a list
-    req.erm.query.populate = await apply(populate, modelName, req);
+    req.erm.query.populate = await apply(
+      populate,
+      { modelName, model: req.erm.model },
+      req
+    );
   };
 }

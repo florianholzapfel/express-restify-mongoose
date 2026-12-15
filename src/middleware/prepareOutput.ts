@@ -69,6 +69,8 @@ export function getPrepareOutputHandler(
           access: req.access,
           modelName,
           filteredKeys,
+          // Not the served model when modelFactory picks another one
+          model: req.erm.model,
           // @ts-expect-error this is fine 🐶🔥
           populate: req.erm.query?.populate,
         });

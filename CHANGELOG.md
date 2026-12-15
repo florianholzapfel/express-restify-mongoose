@@ -2,6 +2,14 @@
 
 ### Unreleased
 
+- **security:** with `modelFactory`, the private and protected fields of the model `getModel` returns are now excluded. Only those of the model passed to `serve` were known: when the returned model has other fields, the ones its schema marks with `access` were returned, could be used in `query`, `sort` and `distinct`, and were written from a request body. — CWE-200, CWE-915. [GHSA-f6jq-cpcv-c372]
+  - the fields excluded on the route, with the `private` and `protected` options or by the schema of the served model, stay excluded whichever model is returned.
+  - a populated path is looked up in the schema and on the connection of the returned model.
+  - applications whose `getModel` returns models with the same private and protected fields as the served one, a model per connection with one schema for example, were not affected.
+- **security:** private and protected fields are now removed from populated documents of a model that is not served when the model depends on the document (`refPath`, a `ref` function). Since 9.0.20 the fields excluded in any served model are removed from such documents, which left those of a model that is not served: with `target: { type: ObjectId, refPath: "targetModel" }` and `Account` not passed to `serve`, `GET /Event?populate=target` returned the fields `Account` marks with `access: "private"`. `populate.match` and `populate.options.sort` accepted them as well. — CWE-200. [GHSA-f6jq-cpcv-c372]
+  - **behaviour change:** such a document, and everything populated below it, loses a field that is excluded in any model on the connections of the served models, served or not, under the same name.
+  - a `ref` function that returns a model of a connection no served model is on is not covered.
+
 - new option `updateOperators`, the update operators `PATCH /Model/:id` accepts: `$set`, `$unset`, `$inc`, `$push`, `$addToSet` and `$pull`. Without it, the default, a body is a document as before. [#224](https://github.com/florianholzapfel/express-restify-mongoose/issues/224)
 
   ```js

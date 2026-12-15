@@ -17,11 +17,25 @@ import { weedout } from "./weedout.js";
  * What a check or a filter applies to. `filteredKeys` are the keys of the
  * route the request came in on, they stand in for the registered keys of the
  * model: a model served twice has a list per route.
+ *
+ * `model` is the model the documents are read from or written to. It is not
+ * the served model when `modelFactory` picks another one for the request, or
+ * when a model of the same name exists on several connections. The keys its
+ * schema declares are excluded as well.
  */
-type Scope = {
+export type Scope = {
   access: Access;
   modelName: string;
   filteredKeys?: FilteredKeys | undefined;
+  model?: mongoose.Model<unknown> | undefined;
+};
+
+/**
+ * A model by its name, with the model itself where it is known, see Scope.
+ */
+export type ModelReference = {
+  modelName?: string | undefined;
+  model?: mongoose.Model<unknown> | undefined;
 };
 
 type PopulatedPath = {
@@ -145,26 +159,43 @@ export class Filter {
   }
 
   /**
-   * Gets the model a path of a model populates, see detective. Returns
-   * undefined when either model is not known.
+   * Gets the model a path of a model populates, see detective. `modelName`
+   * names the model instead of the schema, if given. Nothing is known about
+   * the populated model when the result is empty.
+   *
+   * Mongoose looks the name up on the connection of the parent, where it can
+   * be another model than the served one of that name.
    */
-  getPopulatedModel(
-    modelName: string | undefined,
-    path: string
-  ): mongoose.Model<unknown> | undefined {
-    const model = modelName && this.getModel(modelName);
+  getPopulated(
+    parent: ModelReference,
+    path: unknown,
+    modelName?: string | undefined
+  ): ModelReference {
+    const parentModel =
+      parent.model ?? (parent.modelName && this.getModel(parent.modelName));
 
-    if (!model) {
-      return undefined;
+    let name = modelName;
+
+    if (!name && parentModel && typeof path === "string") {
+      try {
+        name = detective(parentModel, path);
+      } catch {
+        name = undefined;
+      }
     }
 
-    try {
-      const populated = detective(model, path);
-
-      return populated ? this.getModel(populated) : undefined;
-    } catch {
-      return undefined;
+    if (!name) {
+      return {};
     }
+
+    const model =
+      (parentModel &&
+        (parentModel.db?.models?.[name] as
+          | mongoose.Model<unknown>
+          | undefined)) ||
+      this.getModel(name);
+
+    return model ? { modelName: name, model } : {};
   }
 
   /**
@@ -172,7 +203,7 @@ export class Filter {
    * of a served model. A populated path can refer to a model that is not
    * served.
    */
-  private getModel(modelName: string): mongoose.Model<unknown> | undefined {
+  getModel(modelName: string): mongoose.Model<unknown> | undefined {
     const served = this.excludedMap.get(modelName)?.model;
 
     if (served) {
@@ -203,10 +234,13 @@ export class Filter {
 
     const model = this.getModel(modelName);
 
-    if (!model) {
-      return undefined;
-    }
+    return model && this.getSchemaKeys(model);
+  }
 
+  /**
+   * Gets the keys the schema of a model declares with `access`.
+   */
+  private getSchemaKeys(model: mongoose.Model<unknown>): FilteredKeys {
     let keys = this.schemaKeys.get(model);
 
     if (!keys) {
@@ -239,6 +273,22 @@ export class Filter {
 
     if (model?.baseModelName) {
       lists.push(this.getOwnKeys(model.baseModelName));
+    }
+
+    if (options.model && options.model !== model) {
+      lists.push(this.getSchemaKeys(options.model));
+
+      for (const discriminator of Object.values(
+        options.model.discriminators ?? {}
+      )) {
+        lists.push(this.getSchemaKeys(discriminator));
+      }
+
+      // The schema of a discriminator has the paths of its base model, the
+      // keys in the options of the base model are only known by its name
+      if (options.model.baseModelName) {
+        lists.push(this.getOwnKeys(options.model.baseModelName));
+      }
     }
 
     return {
@@ -299,29 +349,59 @@ export class Filter {
   }
 
   /**
-   * Gets the check for the excluded keys of a model, or of every served model
-   * when the model is not known (a populated path that does not resolve to a
-   * model). Returns undefined when nothing is excluded.
+   * Gets the scopes a document can be in: that of its model or, when the
+   * model is not known (`refPath`, a `ref` function, anything populated below
+   * such a path, a name no model is registered under), those of every served
+   * model and of every other model on their connections and on the one of
+   * `root`, the model of the request. The document may be of any of them, and
+   * excluding too much is the safe side. See GHSA-x728-x9xq-c96g and
+   * GHSA-f6jq-cpcv-c372.
    */
-  private getExcludedCheck(options: {
-    access: Access;
-    modelName?: string | undefined;
-    filteredKeys?: FilteredKeys | undefined;
-  }): IsExcluded | undefined {
-    const candidates: Scope[] = (
-      options.modelName && this.getModel(options.modelName)
-        ? [
-            {
-              access: options.access,
-              modelName: options.modelName,
-              filteredKeys: options.filteredKeys,
-            },
-          ]
-        : Array.from(this.excludedMap.keys()).map((modelName) => ({
-            access: options.access,
-            modelName,
-          }))
-    ).filter((scope) => this.getExcluded(scope).length > 0);
+  private getScopes(
+    options: ModelReference & {
+      access: Access;
+      filteredKeys?: FilteredKeys | undefined;
+      root?: mongoose.Model<unknown> | undefined;
+    }
+  ): Scope[] {
+    const { access, modelName, filteredKeys, model, root } = options;
+
+    if (modelName && (model || this.getModel(modelName))) {
+      return [{ access, modelName, filteredKeys, model }];
+    }
+
+    const served = Array.from(this.excludedMap.entries());
+    const models = new Set<mongoose.Model<unknown>>();
+
+    const connections = new Set(
+      [...served.map(([, { model }]) => model), root].map((model) => model?.db)
+    );
+
+    connections.forEach((connection) => {
+      for (const model of Object.values(connection?.models ?? {})) {
+        models.add(model as mongoose.Model<unknown>);
+      }
+    });
+
+    return [
+      ...served.map(([modelName]) => ({ access, modelName })),
+      ...Array.from(models)
+        .filter((model) => this.excludedMap.get(model.modelName)?.model !== model)
+        .map((model) => ({ access, modelName: model.modelName, model })),
+    ];
+  }
+
+  /**
+   * Gets the check for the excluded keys of a model, or of every model it can
+   * be when it is not known, see getScopes. Returns undefined when nothing is
+   * excluded.
+   */
+  private getExcludedCheck(
+    options: Parameters<Filter["getScopes"]>[0]
+  ): IsExcluded | undefined {
+    const candidates = this.getScopes(options).filter(
+      (scope) => this.getExcluded(scope).length > 0
+    );
 
     if (candidates.length === 0) {
       return undefined;
@@ -339,7 +419,10 @@ export class Filter {
    */
   private isPopulateExcluded(
     populate: unknown,
-    options: { access: Access; modelName?: string | undefined }
+    options: ModelReference & {
+      access: Access;
+      root?: mongoose.Model<unknown> | undefined;
+    }
   ): boolean {
     if (Array.isArray(populate)) {
       return populate.some((item) => this.isPopulateExcluded(item, options));
@@ -350,24 +433,18 @@ export class Filter {
     }
 
     const item = populate as Record<string, unknown>;
-    const model = options.modelName && this.getModel(options.modelName);
 
-    let modelName: string | undefined;
-
-    if (typeof item.model === "string") {
-      modelName = item.model;
-    } else if (model && typeof item.path === "string") {
-      try {
-        modelName = detective(model, item.path);
-      } catch {
-        modelName = undefined;
-      }
-    }
-
-    const isExcluded = this.getExcludedCheck({
+    const scope = {
+      ...this.getPopulated(
+        options,
+        item.path,
+        typeof item.model === "string" ? item.model : undefined
+      ),
       access: options.access,
-      modelName,
-    });
+      root: options.root,
+    };
+
+    const isExcluded = this.getExcludedCheck(scope);
 
     if (isExcluded) {
       if (filterReferencesExcluded(item.match, isExcluded)) {
@@ -386,10 +463,7 @@ export class Filter {
       }
     }
 
-    return this.isPopulateExcluded(item.populate, {
-      access: options.access,
-      modelName,
-    });
+    return this.isPopulateExcluded(item.populate, scope);
   }
 
   /**
@@ -418,6 +492,8 @@ export class Filter {
     return this.isPopulateExcluded(queryOptions.populate, {
       access: options.access,
       modelName: options.modelName,
+      model: options.model,
+      root: options.model,
     });
   }
 
@@ -449,87 +525,53 @@ export class Filter {
   }
 
   /**
-   * Gets the excluded keys of a populated document. A model that is not
-   * served has the keys its schema declares with `access`. When the model is
-   * not known (`refPath`, a `ref` function, anything populated below such a
-   * path, a name no model is registered under), the keys excluded in any
-   * served model are removed: the document may be of any of them, and
-   * removing too much is the safe side. See GHSA-x728-x9xq-c96g.
-   */
-  private getPopulatedExcluded(options: {
-    access: Access;
-    modelName: string | undefined;
-  }): string[] {
-    if (options.modelName && this.getModel(options.modelName)) {
-      return this.getExcluded({
-        access: options.access,
-        modelName: options.modelName,
-      });
-    }
-
-    return Array.from(
-      new Set(
-        Array.from(this.excludedMap.keys()).flatMap((modelName) =>
-          this.getExcluded({ access: options.access, modelName })
-        )
-      )
-    );
-  }
-
-  /**
-   * Removes excluded keys from the populated subdocuments of a document, at
-   * every level of a nested populate.
+   * Removes excluded keys from the populated subdocuments of documents, at
+   * every level of a nested populate. A model that is not served has the keys
+   * its schema declares with `access`, for one that is not known see
+   * getScopes.
    */
   private filterPopulatedItem(
     item: unknown,
-    options: {
+    options: ModelReference & {
       access: Access;
-      modelName: string | undefined;
       populate: unknown;
+      root?: mongoose.Model<unknown> | undefined;
     }
   ): void {
-    if (Array.isArray(item)) {
-      for (const i of item) {
-        this.filterPopulatedItem(i, options);
-      }
+    const items = [item]
+      .flat(Infinity)
+      .filter((i) => typeof i === "object" && i !== null);
 
+    if (items.length === 0) {
       return;
     }
-
-    if (typeof item !== "object" || item === null) {
-      return;
-    }
-
-    const model = options.modelName && this.getModel(options.modelName);
 
     for (const populate of normalizePopulate(options.populate)) {
-      let modelName = populate.model;
-
-      if (!modelName && model) {
-        try {
-          modelName = detective(model, populate.path);
-        } catch {
-          modelName = undefined;
-        }
-      }
-
-      const excluded = this.getPopulatedExcluded({
+      const scope = {
+        ...this.getPopulated(options, populate.path, populate.model),
         access: options.access,
-        modelName,
-      });
+        root: options.root,
+      };
 
-      for (const value of getValues(item, populate.path)) {
+      const excluded = Array.from(
+        new Set(
+          this.getScopes(scope).flatMap((scope) => this.getExcluded(scope))
+        )
+      );
+
+      const values = items.flatMap((i) => getValues(i, populate.path));
+
+      for (const value of values) {
         this.filterItem(
           value as Record<string, unknown> | Record<string, unknown>[],
           excluded
         );
-
-        this.filterPopulatedItem(value, {
-          access: options.access,
-          modelName,
-          populate: populate.populate,
-        });
       }
+
+      this.filterPopulatedItem(values, {
+        ...scope,
+        populate: populate.populate,
+      });
     }
   }
 
@@ -579,6 +621,7 @@ export class Filter {
       access: options.access,
       modelName: options.modelName,
       filteredKeys: options.filteredKeys,
+      model: options.model,
     };
 
     if (this.getExcluded(scope).length > 0) {
@@ -601,6 +644,7 @@ export class Filter {
       access: options.access,
       modelName: options.modelName,
       filteredKeys: options.filteredKeys,
+      model: options.model,
     };
 
     if (this.getExcluded(scope).length > 0) {
@@ -623,6 +667,7 @@ export class Filter {
       access: options.access,
       modelName: options.modelName,
       filteredKeys: options.filteredKeys,
+      model: options.model,
     });
 
     const filtered = this.filterItem(resource, excluded);
@@ -630,6 +675,8 @@ export class Filter {
     this.filterPopulatedItem(filtered, {
       access: options.access,
       modelName: options.modelName,
+      model: options.model,
+      root: options.model,
       populate: options?.populate,
     });
 
