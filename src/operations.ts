@@ -2,6 +2,7 @@ import { Request, RequestHandler } from "express";
 import { STATUS_CODES } from "http";
 import isPlainObject from "lodash.isplainobject";
 import mongoose from "mongoose";
+import { getApplyContextFilter } from "./applyContextFilter.js";
 import { getBuildQuery } from "./buildQuery.js";
 import { getErrorHandler } from "./errorHandler.js";
 import { moredots } from "./moredots.js";
@@ -39,6 +40,7 @@ export function operations(
 ) {
   const buildQuery = getBuildQuery(options);
   const errorHandler = getErrorHandler(options);
+  const applyContextFilter = getApplyContextFilter(options);
   const applyPopulateContext = getApplyPopulateContext(filter, model.modelName);
   const updateOperators = getUpdateOperators(options.updateOperators);
 
@@ -121,7 +123,7 @@ export function operations(
       return next();
     }
 
-    options.contextFilter(contextModel, req, (filteredContext) => {
+    applyContextFilter(contextModel, req, res, next, (filteredContext) => {
       buildQuery<Record<string, unknown>[]>(
         filteredContext.find(),
         req.erm.query
@@ -148,7 +150,7 @@ export function operations(
                   : "X-Total-Count";
             }
 
-            options.contextFilter(contextModel, req, (countFilteredContext) => {
+            applyContextFilter(contextModel, req, res, next, (countFilteredContext) => {
               buildQuery<number>(
                 countFilteredContext.countDocuments(),
                 {
@@ -177,7 +179,7 @@ export function operations(
       return errorHandler(new Error('Model is undefined.'), req, res, next);
     }
 
-    options.contextFilter(contextModel, req, (filteredContext) => {
+    applyContextFilter(contextModel, req, res, next, (filteredContext) => {
       buildQuery(
         filteredContext.countDocuments(),
         withoutDistinct(req)
@@ -198,7 +200,7 @@ export function operations(
       return errorHandler(new Error('Model is undefined.'), req, res, next);
     }
 
-    options.contextFilter(contextModel, req, (filteredContext) => {
+    applyContextFilter(contextModel, req, res, next, (filteredContext) => {
       buildQuery<Record<string, unknown> | null>(
         // @ts-expect-error this is fine 🐶🔥
         findById(filteredContext, req.params.id),
@@ -248,7 +250,7 @@ export function operations(
       );
     }
 
-    options.contextFilter(contextModel, req, (filteredContext) => {
+    applyContextFilter(contextModel, req, res, next, (filteredContext) => {
       buildQuery(filteredContext.deleteMany(), withoutDistinct(req))
         .then(() => {
           req.erm.statusCode = 204;
@@ -271,7 +273,7 @@ export function operations(
       return next();
     }
 
-    options.contextFilter(contextModel, req, (filteredContext) => {
+    applyContextFilter(contextModel, req, res, next, (filteredContext) => {
       buildQuery<Record<string, unknown> | null>(
         // @ts-expect-error this is fine 🐶🔥
         findById(filteredContext, req.params.id),
@@ -298,7 +300,7 @@ export function operations(
     }
 
     if (options.findOneAndRemove) {
-      options.contextFilter(contextModel, req, (filteredContext) => {
+      applyContextFilter(contextModel, req, res, next, (filteredContext) => {
         // @ts-expect-error this is fine 🐶🔥
         findById(filteredContext, req.params.id)
           .findOneAndDelete() // switched to findOneAndDelete to add support for Mongoose 7 and 8
@@ -477,7 +479,7 @@ export function operations(
     }
 
     if (options.findOneAndUpdate) {
-      options.contextFilter(contextModel, req, (filteredContext) => {
+      applyContextFilter(contextModel, req, res, next, (filteredContext) => {
         // @ts-expect-error this is fine 🐶🔥
         findById(filteredContext, req.params.id)
           .findOneAndUpdate(

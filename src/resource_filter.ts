@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { hasAliases, resolveAliases, withDiscriminators } from "./aliases.js";
 import { detective } from "./detective.js";
 import {
   filterReferencesExcluded,
@@ -222,6 +223,31 @@ export class Filter {
   }
 
   /**
+   * Gets the schemas the documents of a model can be of: its own, which for
+   * a discriminator has the paths of its base model, and those of its
+   * discriminators. With the model of the request, see Scope, those of both
+   * that model and the served one: the excluded keys are those of both.
+   */
+  private getSchemas(options: ModelReference): mongoose.Schema[] {
+    const models = [
+      options.modelName ? this.getModel(options.modelName) : undefined,
+      options.model,
+    ];
+
+    return Array.from(
+      new Set(
+        models.flatMap((model) =>
+          model
+            ? [model, ...Object.values(model.discriminators ?? {})].flatMap(
+                ({ schema }) => withDiscriminators(schema)
+              )
+            : []
+        )
+      )
+    );
+  }
+
+  /**
    * Gets the keys of a model on its own: those it was served with or, for a
    * model that is not served, those its schema declares with `access`.
    */
@@ -321,6 +347,10 @@ export class Filter {
    * same key as `purchases.number`, and so are the positional operators of an
    * update (`purchases.$.number`, `purchases.$[].number`).
    *
+   * A path is also judged by what it stands for once mongoose has applied
+   * the aliases of the schema, see resolveAliases: with
+   * `ssn: { alias: "social" }`, `social` is excluded when `ssn` is.
+   *
    * With `parents: false` a parent of an excluded key is not excluded, for
    * callers that check what is read below the path on their own.
    */
@@ -334,16 +364,28 @@ export class Filter {
         .filter((key) => !/^(\d+|\$(\[.*\])?)$/.test(key))
         .join(".");
 
-    const normalizedPath = normalize(path);
+    const excluded = this.getExcluded(options);
 
-    return this.getExcluded(options).some((excluded) => {
-      const normalizedExcluded = normalize(excluded);
+    if (excluded.length === 0) {
+      return false;
+    }
 
-      return (
-        normalizedPath === normalizedExcluded ||
-        normalizedPath.startsWith(`${normalizedExcluded}.`) ||
-        (options.parents !== false &&
-          normalizedExcluded.startsWith(`${normalizedPath}.`))
+    const normalizedPaths = Array.from(
+      new Set([
+        normalize(path),
+        ...resolveAliases(this.getSchemas(options), path),
+      ])
+    );
+
+    return excluded.some((key) => {
+      const normalizedExcluded = normalize(key);
+
+      return normalizedPaths.some(
+        (normalizedPath) =>
+          normalizedPath === normalizedExcluded ||
+          normalizedPath.startsWith(`${normalizedExcluded}.`) ||
+          (options.parents !== false &&
+            normalizedExcluded.startsWith(`${normalizedPath}.`))
       );
     });
   }
@@ -411,6 +453,21 @@ export class Filter {
       candidates.some((scope) =>
         this.isPathExcluded(path, { ...scope, parents })
       );
+  }
+
+  /**
+   * Gets the check for the keys of a document that are an excluded key under
+   * the name of an alias, or undefined when there can be none: nothing is
+   * excluded, or no schema the document can be of declares an alias.
+   */
+  private getAliasedCheck(
+    options: Parameters<Filter["getScopes"]>[0]
+  ): IsExcluded | undefined {
+    const aliased = this.getScopes(options).some((scope) =>
+      this.getSchemas(scope).some((schema) => hasAliases(schema))
+    );
+
+    return aliased ? this.getExcludedCheck(options) : undefined;
   }
 
   /**
@@ -498,17 +555,18 @@ export class Filter {
   }
 
   /**
-   * Removes excluded keys from a document.
+   * Removes excluded keys from a document. With `isAliased`, see
+   * getAliasedCheck, also under the names of their aliases.
    */
   private filterItem<
     T extends undefined | Record<string, unknown> | Record<string, unknown>[]
-  >(item: T, excluded: string[]): T {
+  >(item: T, excluded: string[], isAliased?: IsExcluded): T {
     if (!item) {
       return item;
     }
 
     if (Array.isArray(item)) {
-      return item.map((i) => this.filterItem(i, excluded)) as T;
+      return item.map((i) => this.filterItem(i, excluded, isAliased)) as T;
     }
 
     if (excluded) {
@@ -521,7 +579,48 @@ export class Filter {
       }
     }
 
+    if (isAliased) {
+      this.filterAliasedKeys(item, isAliased);
+    }
+
     return item;
+  }
+
+  /**
+   * Removes the keys of a document that hold an excluded key under the name
+   * of an alias. An alias is a virtual: a document that is converted with
+   * `virtuals: true`, as `toObject` and `toJSON` do when the schema says so,
+   * has the value of `ssn` once more as `social`, and every subdocument has
+   * those of its own schema.
+   */
+  private filterAliasedKeys(
+    value: unknown,
+    isAliased: IsExcluded,
+    prefix = ""
+  ): void {
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        this.filterAliasedKeys(item, isAliased, prefix);
+      }
+
+      return;
+    }
+
+    if (!isPlainObject(value)) {
+      return;
+    }
+
+    const item = value as Record<string, unknown>;
+
+    for (const key of Object.keys(item)) {
+      const path = `${prefix}${key}`;
+
+      if (isAliased(path, { parents: false })) {
+        delete item[key];
+      } else {
+        this.filterAliasedKeys(item[key], isAliased, `${path}.`);
+      }
+    }
   }
 
   /**
@@ -559,12 +658,14 @@ export class Filter {
         )
       );
 
+      const isAliased = this.getAliasedCheck(scope);
       const values = items.flatMap((i) => getValues(i, populate.path));
 
       for (const value of values) {
         this.filterItem(
           value as Record<string, unknown> | Record<string, unknown>[],
-          excluded
+          excluded,
+          isAliased
         );
       }
 
@@ -580,7 +681,8 @@ export class Filter {
    * way the body spells the path: mongoose and MongoDB take `{ a: { b: 1 } }`,
    * `{ "a.b": 1 }` and `{ a: { "b.c": 1 } }` alike, and reach into arrays
    * with `items.0.cost` or `items.$[].cost`. Every key is judged by its full
-   * path from the root of the body. See GHSA-5hhw-6f66-2w72.
+   * path from the root of the body, see GHSA-5hhw-6f66-2w72, and by the path
+   * it is an alias of, see isPathExcluded.
    */
   private filterWrittenKeys(
     value: unknown,
@@ -670,7 +772,18 @@ export class Filter {
       model: options.model,
     });
 
-    const filtered = this.filterItem(resource, excluded);
+    const filtered = this.filterItem(
+      resource,
+      excluded,
+      excluded.length > 0
+        ? this.getAliasedCheck({
+            access: options.access,
+            modelName: options.modelName,
+            filteredKeys: options.filteredKeys,
+            model: options.model,
+          })
+        : undefined
+    );
 
     this.filterPopulatedItem(filtered, {
       access: options.access,

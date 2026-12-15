@@ -2,7 +2,7 @@ import type mongoose from "mongoose";
 
 type SchemaTypeLike = {
   options?: { access?: unknown; select?: unknown };
-  schema?: mongoose.Schema;
+  schema?: mongoose.Schema & { discriminators?: Record<string, unknown> };
   caster?: { options?: { access?: unknown } };
   embeddedSchemaType?: { options?: { access?: unknown } };
 };
@@ -61,13 +61,27 @@ export function getSchemaAccess(
       (path.embeddedSchemaType ?? path.caster)?.options?.access
     );
 
-    // A schema that contains itself would never end
-    if (
-      path.schema &&
-      path.schema !== schema &&
-      !parents.includes(path.schema)
-    ) {
-      const nested = getSchemaAccess(path.schema, `${prefix}${name}.`, [
+    // The subdocuments of a path can be of the discriminators declared on
+    // it, `schema.path("events").discriminator("Clicked", ...)`, which have
+    // paths of their own
+    const schemas = path.schema
+      ? [
+          path.schema,
+          ...Object.values(path.schema.discriminators ?? {}).filter(
+            (discriminator): discriminator is mongoose.Schema =>
+              typeof (discriminator as mongoose.Schema | undefined)
+                ?.eachPath === "function"
+          ),
+        ]
+      : [];
+
+    for (const child of schemas) {
+      // A schema that contains itself would never end
+      if (child === schema || parents.includes(child)) {
+        continue;
+      }
+
+      const nested = getSchemaAccess(child, `${prefix}${name}.`, [
         ...parents,
         schema,
       ]);
