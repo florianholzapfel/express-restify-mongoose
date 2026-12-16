@@ -186,6 +186,12 @@ Response to the second request:
 - No other value of `$meta` is accepted, and the sort of a `populate` does not take the score.
 - The score is not returned under the name of a [private](#private) or [protected](#protected) field the request has no access to, and a sort under such a name is answered with `400`.
 
+`$text` searches every field of the text index. Since 9.1.1 it is answered with `400` and `excluded_field_in_query` when the request has no access to one of them, a [private](#private) or [protected](#protected) field or one with `select: false`.
+
+The fields are read from the index in the schema. When the model has fields the request has no access to and no schema declares a text index, `$text` is refused as well. Declare an index that was created in the database in the schema too, with the `autoIndex: false` option of the schema if mongoose should not create it.
+
+After a field is removed from the text index in the schema, drop the old index in the database. MongoDB keeps it, and `$text` still searches the field.
+
 ### Populate
 
 [Population](http://mongoosejs.com/docs/populate.html) is the process of automatically replacing the specified paths in the document with document(s) from other collection(s).
