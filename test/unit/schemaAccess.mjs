@@ -146,4 +146,46 @@ describe("getSchemaAccess", () => {
 
     assert.deepEqual(getSchemaAccess(schema), { private: [], protected: [] });
   });
+
+  it("lists the elements of arrays at any depth", () => {
+    const line = new Schema({ cost: { type: Number, access: "private" } });
+    const schema = new Schema({
+      grid: [[{ type: String, access: "private" }]],
+      cube: [[[{ type: String, access: "protected" }]]],
+      lines: [{ type: new Schema({ name: String }), access: "private" }],
+      groups: [[line]],
+    });
+
+    assert.deepEqual(getSchemaAccess(schema), {
+      private: ["grid", "lines", "groups.cost"],
+      protected: ["cube"],
+    });
+  });
+
+  it("lists the values of maps", () => {
+    const line = new Schema({ cost: { type: Number, access: "private" } });
+    const schema = new Schema({
+      pins: { type: Map, of: { type: String, access: "private" } },
+      tags: { type: Map, of: String, access: "protected" },
+      line: { type: Map, of: line },
+      lines: { type: Map, of: [line] },
+      maps: [{ type: Map, of: line }],
+    });
+
+    assert.deepEqual(getSchemaAccess(schema), {
+      private: ["pins.$*", "line.$*.cost", "lines.$*.cost", "maps.$*.cost"],
+      protected: ["tags"],
+    });
+  });
+
+  it("lists a union with a type that is private", () => {
+    const schema = new Schema({
+      value: {
+        type: Schema.Types.Union,
+        of: [{ type: String, access: "private" }, Number],
+      },
+    });
+
+    assert.deepEqual(getSchemaAccess(schema).private, ["value"]);
+  });
 });

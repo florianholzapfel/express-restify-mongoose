@@ -95,6 +95,39 @@ const MONGOOSE_ERROR_KEYS = [
   "modifiedPaths",
 ];
 
+/**
+ * Tells whether the value an error is about holds a document of the database:
+ * mongoose fails to cast what it has populated at a position of an array of
+ * references (`populate=owners.0`).
+ */
+function holdsDocument(value: unknown): boolean {
+  if (Array.isArray(value)) {
+    return value.some(holdsDocument);
+  }
+
+  // Told by its method as well, for the same reason as database errors
+  return (
+    value instanceof mongoose.Document ||
+    typeof (value as { $toObject?: unknown } | null)?.$toObject === "function"
+  );
+}
+
+/**
+ * Keeps what a mongoose error says about the request. Its message and value
+ * quote the document when there is one, with the fields and documents the
+ * client may not read.
+ */
+function pickMongooseError(err: unknown, source: Record<string, unknown>) {
+  if (holdsDocument((err as { value?: unknown } | null)?.value)) {
+    return {
+      ...pick(source, ["name", "kind", "path"]),
+      message: "Cast failed for a populated document",
+    };
+  }
+
+  return pick(source, ["name", "message", ...MONGOOSE_ERROR_KEYS]);
+}
+
 function pick(source: Record<string, unknown>, keys: string[]) {
   const body: Record<string, unknown> = {};
 
@@ -116,13 +149,12 @@ function serializeOtherError(err: unknown, serializedErr: unknown) {
   }
 
   const source = serializedErr as Record<string, unknown>;
-  const body = pick(source, ["name", "message"]);
 
   if (!isMongooseError(err)) {
-    return body;
+    return pick(source, ["name", "message"]);
   }
 
-  Object.assign(body, pick(source, MONGOOSE_ERROR_KEYS));
+  const body: Record<string, unknown> = pickMongooseError(err, source);
 
   if (typeof source.errors === "object" && source.errors !== null) {
     const errors: Record<string, unknown> = {};
@@ -130,11 +162,10 @@ function serializeOtherError(err: unknown, serializedErr: unknown) {
     for (const [key, nested] of Object.entries(source.errors)) {
       errors[key] =
         typeof nested === "object" && nested !== null
-          ? pick(nested as Record<string, unknown>, [
-              "name",
-              "message",
-              ...MONGOOSE_ERROR_KEYS,
-            ])
+          ? pickMongooseError(
+              (err as { errors?: Record<string, unknown> }).errors?.[key],
+              nested as Record<string, unknown>
+            )
           : nested;
     }
 

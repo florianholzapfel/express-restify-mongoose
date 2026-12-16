@@ -1,5 +1,21 @@
 # Changelog
 
+### Unreleased
+
+- **security:** the `contextFilter` and the private and protected fields of a model now apply to its documents whatever way a `populate` spells the path. Paths the library could not resolve were populated without the `contextFilter`, and for some of them the documents kept all their fields. — CWE-200, CWE-863. [GHSA-cx65-vp3w-7rq7]
+  - a position in an array: `GET /Order?populate=lines.0.product` returned products that `GET /Product` does not return, with their private fields.
+  - a `populate` below a subdocument or a nested object: so did `populate={"path":"lines","populate":{"path":"product"}}`.
+  - a reference in a discriminator, of the model or of a path, in an array in an array and in an array in a map: the private fields were removed, the `contextFilter` was not applied.
+  - with `lean: false`, the error of a `populate` that mongoose can not cast (`populate=products.0`) quoted the populated document, with its private fields. The default `onError` no longer sends the value and the message of such an error. A custom `onError` still gets the error as it is.
+  - **behaviour change:** when discriminators declare the same path with references to different models, the conditions of the `contextFilter` of each model apply to all documents populated there. A document is left out if it does not meet those of the other models.
+  - as before, the `contextFilter` is not applied where the model depends on the document (`refPath`, a `ref` function).
+- **security:** `access` is now read from every place a schema can declare it. Fields marked in these places were returned, accepted in `query` and `sort`, listed by `distinct`, and written from a request body. — CWE-200, CWE-915. [GHSA-24vh-g925-j6f5]
+  - the elements of an array of subdocuments, `[{ type: LineSchema, access: "private" }]`.
+  - arrays in arrays, `[[{ type: String, access: "private" }]]`, and the fields of subdocuments in them, `[[LineSchema]]`.
+  - the values of a map, `{ type: Map, of: { type: String, access: "private" } }`, and the fields of subdocuments in a map, `{ type: Map, of: LineSchema }`.
+  - the types of a union: the field is excluded when one of its types is marked.
+  - the same holds for `select: false` in these places, which makes a field private unless it has an `access`.
+
 ### 9.1.1
 
 - **security:** a `$text` condition can no longer search private and protected fields. Such a condition does not name the fields it searches, they are those of the text index of the collection, so the check of `query` did not see them: with `notes: { type: String, access: "private" }` and `schema.index({ name: "text", notes: "text" })`, `GET /Model?query={"$text":{"$search":"zebra"}}` returned the documents whose `notes` contain the word, and `GET /Model/count` counted them. Since 9.1.0 the text score also told how well they match. — CWE-200. [GHSA-gfqv-g446-xpqj]

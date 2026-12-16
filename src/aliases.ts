@@ -1,18 +1,10 @@
 import type mongoose from "mongoose";
+import { getElementTypes, isPosition, SchemaTypeLike } from "./schemaTypes.js";
 
 type SchemaLike = mongoose.Schema & {
   aliases?: Record<string, unknown>;
   discriminators?: Record<string, unknown>;
 };
-
-type SchemaTypeLike = {
-  schema?: SchemaLike;
-  caster?: SchemaTypeLike;
-  embeddedSchemaType?: SchemaTypeLike;
-};
-
-// A position in an array, or a positional operator of an update
-const POSITION = /^(\d+|\$(\[.*\])?)$/;
 
 function isSchema(value: unknown): value is SchemaLike {
   return (
@@ -56,10 +48,19 @@ function getChildSchemas(
 
   // An array in an array carries the schema on the type of its elements
   for (let depth = 0; type && !type.schema && depth < 10; depth++) {
-    type = type.embeddedSchemaType ?? type.caster;
+    type = getElementTypes(type)[0];
   }
 
   return withDiscriminators(type?.schema);
+}
+
+/**
+ * Tells whether a path of a schema is a map, whose keys can be numbers.
+ */
+function isMap(schema: mongoose.Schema, path: string): boolean {
+  const type = schema.paths[path] as unknown as SchemaTypeLike | undefined;
+
+  return Boolean(type?.$isSchemaMap);
 }
 
 /**
@@ -120,7 +121,8 @@ export function hasAliases(
  *
  * The path is resolved in each of the schemas, key by key, into the schemas
  * of subdocuments and of their discriminators. Positions in arrays are left
- * out, as isPathExcluded does. A path without an alias resolves to itself.
+ * out, unless they can be the key of a map. A path without an alias resolves
+ * to itself.
  */
 export function resolveAliases(
   schemas: mongoose.Schema[],
@@ -140,13 +142,14 @@ export function resolveAliases(
   }));
 
   for (const key of path.split(".")) {
-    if (POSITION.test(key)) {
-      continue;
-    }
-
     const next: State[] = [];
 
     for (const state of states) {
+      if (isPosition(key) && !isMap(state.schema, state.nested)) {
+        next.push(state);
+        continue;
+      }
+
       // An alias is a name of the schema itself, it is not looked up below a
       // nested path
       const name =
