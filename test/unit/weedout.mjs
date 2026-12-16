@@ -221,4 +221,28 @@ describe("weedout", () => {
       list: ["a", null, 1, { keep: 1 }],
     });
   });
+
+  it("removes a key of every value of a map", () => {
+    const src = {
+      prices: { a: { cost: 1, name: "a" }, 0: [{ cost: 2, name: "b" }] },
+      hydrated: new Map([["a", { cost: 1, name: "a" }]]),
+    };
+
+    weedout(src, "prices.$*.cost");
+    weedout(src, "hydrated.$*.cost");
+
+    assert.deepEqual(src, {
+      prices: { a: { name: "a" }, 0: [{ name: "b" }] },
+      hydrated: new Map([["a", { name: "a" }]]),
+    });
+  });
+
+  it("removes every value of a map", () => {
+    const src = { pins: { a: 1, 0: 2 }, hydrated: new Map([["a", 1]]) };
+
+    weedout(src, "pins.$*");
+    weedout(src, "hydrated.$*");
+
+    assert.deepEqual(src, { pins: {}, hydrated: new Map() });
+  });
 });

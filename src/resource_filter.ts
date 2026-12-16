@@ -12,6 +12,7 @@ import { Access, ExcludedMap, FilteredKeys, Options } from "./types";
 type ContextFilter = Options["contextFilter"];
 import isPlainObject from "lodash.isplainobject";
 import { getSchemaAccess } from "./schemaAccess.js";
+import { ANY_KEY, isPosition } from "./schemaTypes.js";
 import { getTextIndexPaths } from "./textIndexes.js";
 import { weedout } from "./weedout.js";
 
@@ -34,10 +35,15 @@ export type Scope = {
 
 /**
  * A model by its name, with the model itself where it is known, see Scope.
+ *
+ * `within` is set for a populated path that is no reference: a populate below
+ * `lines` with the path `product` populates `lines.product`, so the model of
+ * the parent and the path in it are kept to look that up.
  */
 export type ModelReference = {
   modelName?: string | undefined;
   model?: mongoose.Model<unknown> | undefined;
+  within?: { model: mongoose.Model<unknown>; path: string } | undefined;
 };
 
 type PopulatedPath = {
@@ -77,23 +83,112 @@ function normalizePopulate(populate: unknown): PopulatedPath[] {
 
 /**
  * Gets the values at a path, looking into the elements of arrays on the way:
- * `purchases.item` yields the item of every purchase.
+ * `purchases.item` yields the item of every purchase. So does
+ * `purchases.0.item`: the position is not looked at, it may as well be the key
+ * of a map in the array.
  */
 function getValues(item: unknown, path: string): unknown[] {
-  let values = [item];
+  const values = new Set<unknown>();
 
-  for (const key of path.split(".")) {
-    values = values
-      .flat(Infinity)
-      .filter(
-        (value): value is Record<string, unknown> =>
-          typeof value === "object" && value !== null
-      )
-      .map((value) => value[key])
-      .filter((value) => value !== undefined && value !== null);
+  const collect = (value: unknown, keys: string[]) => {
+    if (value === undefined || value === null) {
+      return;
+    }
+
+    if (keys.length === 0) {
+      values.add(value);
+      return;
+    }
+
+    if (typeof value !== "object") {
+      return;
+    }
+
+    const [key, ...rest] = keys;
+
+    if (Array.isArray(value)) {
+      for (const element of value) {
+        collect(element, keys);
+
+        if (isPosition(key)) {
+          collect(element, rest);
+        }
+      }
+
+      return;
+    }
+
+    const entries =
+      value instanceof Map
+        ? Object.fromEntries(value)
+        : (value as Record<string, unknown>);
+
+    if (key === ANY_KEY) {
+      Object.values(entries).forEach((entry) => collect(entry, rest));
+    } else {
+      collect(entries[key], rest);
+    }
+  };
+
+  collect(item, path.split("."));
+
+  return Array.from(values);
+}
+
+/**
+ * Replaces the documents inside of a value with plain objects. A lean document
+ * can hold some: mongoose does not apply `lean` to what is populated below a
+ * subdocument. Keys can only be removed from a plain object, a document
+ * converts itself once more when it is sent.
+ */
+function toPlain(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      value[i] = toPlain(value[i]);
+    }
+
+    return value;
   }
 
-  return values;
+  if (value instanceof mongoose.Document) {
+    return value.toObject();
+  }
+
+  if (isPlainObject(value)) {
+    const item = value as Record<string, unknown>;
+
+    for (const key of Object.keys(item)) {
+      item[key] = toPlain(item[key]);
+    }
+  }
+
+  return value;
+}
+
+/**
+ * Tells whether reading a path reads an excluded key, see
+ * Filter.isPathExcluded. Both are split into their keys.
+ */
+function matchesExcluded(
+  excluded: string[],
+  path: string[],
+  parents: boolean
+): boolean {
+  if (path.length === 0) {
+    // The key itself, or a parent of it
+    return excluded.length === 0 || parents;
+  }
+
+  if (excluded.length === 0) {
+    // A child of the key
+    return true;
+  }
+
+  return (
+    ((excluded[0] === ANY_KEY || excluded[0] === path[0]) &&
+      matchesExcluded(excluded.slice(1), path.slice(1), parents)) ||
+    (isPosition(path[0]) && matchesExcluded(excluded, path.slice(1), parents))
+  );
 }
 
 export class Filter {
@@ -161,9 +256,10 @@ export class Filter {
   }
 
   /**
-   * Gets the model a path of a model populates, see detective. `modelName`
-   * names the model instead of the schema, if given. Nothing is known about
-   * the populated model when the result is empty.
+   * Gets the models the documents at a populated path can be of, see
+   * detective. `modelName` names the model instead of the schema, if given.
+   * An element without a model stands for documents of a model that is not
+   * known.
    *
    * Mongoose looks the name up on the connection of the parent, where it can
    * be another model than the served one of that name.
@@ -172,32 +268,37 @@ export class Filter {
     parent: ModelReference,
     path: unknown,
     modelName?: string | undefined
-  ): ModelReference {
+  ): ModelReference[] {
     const parentModel =
-      parent.model ?? (parent.modelName && this.getModel(parent.modelName));
+      parent.within?.model ??
+      parent.model ??
+      (parent.modelName ? this.getModel(parent.modelName) : undefined);
 
-    let name = modelName;
+    const fullPath = parent.within ? `${parent.within.path}.${path}` : path;
 
-    if (!name && parentModel && typeof path === "string") {
-      try {
-        name = detective(parentModel, path);
-      } catch {
-        name = undefined;
+    let modelNames = modelName ? [modelName] : [];
+    let isDynamic = false;
+
+    if (!modelName && parentModel && typeof fullPath === "string") {
+      ({ modelNames, isDynamic } = detective(parentModel, fullPath));
+
+      if (modelNames.length === 0 && !isDynamic) {
+        return [{ within: { model: parentModel, path: fullPath } }];
       }
     }
 
-    if (!name) {
-      return {};
-    }
-
-    const model =
-      (parentModel &&
-        (parentModel.db?.models?.[name] as
+    const references = modelNames.map((name): ModelReference => {
+      const model =
+        (parentModel?.db?.models?.[name] as
           | mongoose.Model<unknown>
-          | undefined)) ||
-      this.getModel(name);
+          | undefined) ?? this.getModel(name);
 
-    return model ? { modelName: name, model } : {};
+      return model ? { modelName: name, model } : {};
+    });
+
+    return isDynamic || references.length === 0
+      ? [...references, {}]
+      : references;
   }
 
   /**
@@ -346,7 +447,8 @@ export class Filter {
    * would embed the excluded key) or a child of one (the value is part of the
    * excluded key). Array positions are ignored, `purchases.0.number` is the
    * same key as `purchases.number`, and so are the positional operators of an
-   * update (`purchases.$.number`, `purchases.$[].number`).
+   * update (`purchases.$.number`, `purchases.$[].number`). An excluded key in
+   * the values of a map, `prices.$*.cost`, is excluded under every key of it.
    *
    * A path is also judged by what it stands for once mongoose has applied
    * the aliases of the schema, see resolveAliases: with
@@ -359,34 +461,22 @@ export class Filter {
     path: string,
     options: Scope & { parents?: boolean }
   ) {
-    const normalize = (value: string) =>
-      value
-        .split(".")
-        .filter((key) => !/^(\d+|\$(\[.*\])?)$/.test(key))
-        .join(".");
-
     const excluded = this.getExcluded(options);
 
     if (excluded.length === 0) {
       return false;
     }
 
-    const normalizedPaths = Array.from(
-      new Set([
-        normalize(path),
-        ...resolveAliases(this.getSchemas(options), path),
-      ])
-    );
+    const paths = [
+      path,
+      ...resolveAliases(this.getSchemas(options), path),
+    ].map((value) => value.split("."));
 
     return excluded.some((key) => {
-      const normalizedExcluded = normalize(key);
+      const keys = key.split(".").filter((part) => !isPosition(part));
 
-      return normalizedPaths.some(
-        (normalizedPath) =>
-          normalizedPath === normalizedExcluded ||
-          normalizedPath.startsWith(`${normalizedExcluded}.`) ||
-          (options.parents !== false &&
-            normalizedExcluded.startsWith(`${normalizedPath}.`))
+      return paths.some((value) =>
+        matchesExcluded(keys, value, options.parents !== false)
       );
     });
   }
@@ -522,40 +612,44 @@ export class Filter {
 
     const item = populate as Record<string, unknown>;
 
-    const scope = {
-      ...this.getPopulated(
-        options,
-        item.path,
-        typeof item.model === "string" ? item.model : undefined
-      ),
-      access: options.access,
-      root: options.root,
-    };
+    const references = this.getPopulated(
+      options,
+      item.path,
+      typeof item.model === "string" ? item.model : undefined
+    );
 
-    const isExcluded = this.getExcludedCheck(scope);
+    return references.some((reference) => {
+      const scope = {
+        ...reference,
+        access: options.access,
+        root: options.root,
+      };
 
-    if (isExcluded) {
-      if (
-        filterReferencesExcluded(item.match, isExcluded, () =>
-          this.isTextExcluded(scope)
-        )
-      ) {
-        return true;
+      const isExcluded = this.getExcludedCheck(scope);
+
+      if (isExcluded) {
+        if (
+          filterReferencesExcluded(item.match, isExcluded, () =>
+            this.isTextExcluded(scope)
+          )
+        ) {
+          return true;
+        }
+
+        if (
+          typeof item.options === "object" &&
+          item.options !== null &&
+          sortReferencesExcluded(
+            (item.options as Record<string, unknown>).sort,
+            isExcluded
+          )
+        ) {
+          return true;
+        }
       }
 
-      if (
-        typeof item.options === "object" &&
-        item.options !== null &&
-        sortReferencesExcluded(
-          (item.options as Record<string, unknown>).sort,
-          isExcluded
-        )
-      ) {
-        return true;
-      }
-    }
-
-    return this.isPopulateExcluded(item.populate, scope);
+      return this.isPopulateExcluded(item.populate, scope);
+    });
   }
 
   /**
@@ -683,33 +777,40 @@ export class Filter {
     }
 
     for (const populate of normalizePopulate(options.populate)) {
-      const scope = {
-        ...this.getPopulated(options, populate.path, populate.model),
-        access: options.access,
-        root: options.root,
-      };
-
-      const excluded = Array.from(
-        new Set(
-          this.getScopes(scope).flatMap((scope) => this.getExcluded(scope))
-        )
-      );
-
-      const isAliased = this.getAliasedCheck(scope);
       const values = items.flatMap((i) => getValues(i, populate.path));
 
-      for (const value of values) {
-        this.filterItem(
-          value as Record<string, unknown> | Record<string, unknown>[],
-          excluded,
-          isAliased
-        );
-      }
+      for (const reference of this.getPopulated(
+        options,
+        populate.path,
+        populate.model
+      )) {
+        const scope = {
+          ...reference,
+          access: options.access,
+          root: options.root,
+        };
 
-      this.filterPopulatedItem(values, {
-        ...scope,
-        populate: populate.populate,
-      });
+        const excluded = Array.from(
+          new Set(
+            this.getScopes(scope).flatMap((scope) => this.getExcluded(scope))
+          )
+        );
+
+        const isAliased = this.getAliasedCheck(scope);
+
+        for (const value of values) {
+          this.filterItem(
+            value as Record<string, unknown> | Record<string, unknown>[],
+            excluded,
+            isAliased
+          );
+        }
+
+        this.filterPopulatedItem(values, {
+          ...scope,
+          populate: populate.populate,
+        });
+      }
     }
   }
 
@@ -822,12 +923,16 @@ export class Filter {
         : undefined
     );
 
-    this.filterPopulatedItem(filtered, {
+    if (!options.populate) {
+      return filtered;
+    }
+
+    this.filterPopulatedItem(toPlain(filtered), {
       access: options.access,
       modelName: options.modelName,
       model: options.model,
       root: options.model,
-      populate: options?.populate,
+      populate: options.populate,
     });
 
     return filtered;

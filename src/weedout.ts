@@ -1,6 +1,9 @@
+import { ANY_KEY } from "./schemaTypes.js";
+
 /**
  * Removes the key at a path from an object, looking into the elements of
- * arrays on the way: `purchases.number` removes the number of every purchase.
+ * arrays on the way: `purchases.number` removes the number of every purchase,
+ * and `prices.$*.cost` the cost of every value of a map.
  */
 export function weedout(obj: Record<string, unknown>, path: string) {
   const keys = path.split(".");
@@ -13,6 +16,31 @@ export function weedout(obj: Record<string, unknown>, path: string) {
 
       for (let j = 0; j < obj.length; j++) {
         weedout(obj[j], rest);
+      }
+
+      return;
+    }
+
+    if (keys[i] === ANY_KEY) {
+      const rest = keys.slice(i + 1).join(".");
+
+      // A document that is not lean has a Map, a lean one an object
+      if ((obj as unknown) instanceof Map) {
+        const map = obj as unknown as Map<string, Record<string, unknown>>;
+
+        if (rest) {
+          map.forEach((value) => weedout(value, rest));
+        } else {
+          map.clear();
+        }
+      } else if (obj && typeof obj === "object") {
+        for (const key of Object.keys(obj)) {
+          if (rest) {
+            weedout(obj[key] as Record<string, unknown>, rest);
+          } else {
+            delete obj[key];
+          }
+        }
       }
 
       return;

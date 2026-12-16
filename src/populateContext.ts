@@ -60,13 +60,17 @@ function getConditions(
  * several routes has a filter per route and all of them apply: the route the
  * document would be read on is not known here.
  *
+ * A path can refer to several models, when discriminators declare it with
+ * different ones. Mongoose takes one `match` for all of them, so the conditions
+ * of all apply to each document: it may return too few, but not too many.
+ *
  * A populated path whose model is not known (`refPath`, a `ref` function) is
  * not restricted, and neither is one to a model that is not served.
  */
 export function getApplyPopulateContext(filter: Filter, modelName: string) {
   async function apply(
     populate: unknown,
-    parent: ModelReference,
+    parents: ModelReference[],
     req: Request
   ): Promise<PopulateItem[]> {
     const items = (Array.isArray(populate) ? populate : [populate]).filter(
@@ -81,23 +85,30 @@ export function getApplyPopulateContext(filter: Filter, modelName: string) {
           .split(/\s+/)
           .filter(Boolean)
           .map(async (path) => {
-            const populated = filter.getPopulated(parent, path);
+            const populated = parents.flatMap((parent) =>
+              filter.getPopulated(parent, path)
+            );
 
-            // The served model, its filters are written for that one
-            const model =
-              populated.modelName && filter.getModel(populated.modelName);
+            // The served models, their filters are written for those
+            const models = new Set(
+              populated.map(
+                ({ modelName }) => modelName && filter.getModel(modelName)
+              )
+            );
 
-            const conditions = model
-              ? (
-                  await Promise.all(
-                    filter
-                      .getContextFilters(model.modelName)
-                      .map((contextFilter) =>
-                        getConditions(contextFilter, model, req)
-                      )
-                  )
-                ).filter(Boolean)
-              : [];
+            const conditions = (
+              await Promise.all(
+                Array.from(models).flatMap((model) =>
+                  model
+                    ? filter
+                        .getContextFilters(model.modelName)
+                        .map((contextFilter) =>
+                          getConditions(contextFilter, model, req)
+                        )
+                    : []
+                )
+              )
+            ).filter(Boolean);
 
             const result: PopulateItem = { ...item, path };
 
@@ -129,7 +140,7 @@ export function getApplyPopulateContext(filter: Filter, modelName: string) {
     // @ts-expect-error a nested populate is now a list
     req.erm.query.populate = await apply(
       populate,
-      { modelName, model: req.erm.model },
+      [{ modelName, model: req.erm.model }],
       req
     );
   };

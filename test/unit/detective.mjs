@@ -1,6 +1,13 @@
 import assert from "assert";
 import mongoose, { Schema } from "mongoose";
-import { detective } from "../../dist/detective.js";
+import { detective as getReferences } from "../../dist/detective.js";
+
+// The name of the one model a path refers to
+function detective(model, path) {
+  const { modelNames, isDynamic } = getReferences(model, path);
+
+  return modelNames.length === 1 && !isDynamic ? modelNames[0] : undefined;
+}
 
 describe("detective", () => {
   mongoose.model("DetectiveRef", new Schema({ name: String }));
@@ -158,5 +165,103 @@ describe("detective", () => {
 
   it("returns undefined when a virtual is not a populate virtual", () => {
     assert.equal(detective(mongoose.models.Invoice, "label"), undefined);
+  });
+
+  describe("below arrays, maps and discriminators", () => {
+    const ref = (name) => ({ type: Schema.Types.ObjectId, ref: name });
+    const line = new Schema({ product: ref("Product") });
+    const schema = new Schema({
+      products: [ref("Product")],
+      grid: [[ref("Product")]],
+      lines: [line],
+      lineGroups: [[line]],
+      byKey: { type: Map, of: ref("Product") },
+      linesByKey: { type: Map, of: [line] },
+      events: [new Schema({}, { discriminatorKey: "kind" })],
+    });
+
+    schema
+      .path("events")
+      .discriminator(
+        "DetectiveA",
+        new Schema({ item: ref("A"), only: ref("OnlyA") })
+      );
+    schema.path("events").discriminator(
+      "DetectiveB",
+      new Schema({
+        item: ref("B"),
+        only: { type: Schema.Types.ObjectId, refPath: "kind" },
+      })
+    );
+
+    const Base = mongoose.model("DetectiveBase", schema);
+
+    Base.discriminator("DetectiveChild", new Schema({ chair: ref("Chair") }));
+
+    for (const path of [
+      "products",
+      "products.0",
+      "products.$",
+      "grid",
+      "grid.0",
+      "grid.0.0",
+      "lines.product",
+      "lines.0.product",
+      "lines.$.product",
+      "lineGroups.product",
+      "lineGroups.0.product",
+      "lineGroups.0.0.product",
+      "byKey.a",
+      "byKey.0",
+      "byKey.$*",
+      "linesByKey.a.product",
+      "linesByKey.0.product",
+      "linesByKey.a.0.product",
+      "linesByKey.$*.product",
+    ]) {
+      it(`returns the referenced model name for ${path}`, () => {
+        assert.equal(detective(Base, path), "Product");
+      });
+    }
+
+    it("returns the referenced model name in a discriminator of the model", () => {
+      assert.equal(detective(Base, "chair"), "Chair");
+    });
+
+    it("returns every model the discriminators refer to", () => {
+      const { modelNames, isDynamic } = getReferences(Base, "events.0.item");
+
+      assert.deepEqual(modelNames.sort(), ["A", "B"]);
+      assert.equal(isDynamic, false);
+    });
+
+    it("tells when one of several models depends on the document", () => {
+      assert.deepEqual(getReferences(Base, "events.only"), {
+        modelNames: ["OnlyA"],
+        isDynamic: true,
+      });
+    });
+
+    it("returns undefined for the names of properties of objects", () => {
+      assert.equal(detective(Base, "__proto__"), undefined);
+      assert.equal(detective(Base, "lines.constructor"), undefined);
+    });
+
+    it("does not take longer with each key of a schema that contains itself", () => {
+      const node = new Schema({}, { discriminatorKey: "kind" });
+
+      node.add({ children: [node] });
+
+      for (let i = 0; i < 5; i++) {
+        node.discriminator(`DetectiveNode${i}`, new Schema({ owner: ref("O") }));
+      }
+
+      const Tree = mongoose.model("DetectiveTree", new Schema({ node }));
+      const path = `node.${"children.".repeat(2000)}owner`;
+      const start = Date.now();
+
+      detective(Tree, path);
+      assert.ok(Date.now() - start < 1000);
+    });
   });
 });
