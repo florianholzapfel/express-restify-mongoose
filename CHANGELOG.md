@@ -1,6 +1,6 @@
 # Changelog
 
-### Unreleased
+### 9.1.2
 
 - **security:** the `contextFilter` and the private and protected fields of a model now apply to its documents whatever way a `populate` spells the path. Paths the library could not resolve were populated without the `contextFilter`, and for some of them the documents kept all their fields. — CWE-200, CWE-863. [GHSA-cx65-vp3w-7rq7]
   - a position in an array: `GET /Order?populate=lines.0.product` returned products that `GET /Product` does not return, with their private fields.
