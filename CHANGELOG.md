@@ -1,6 +1,6 @@
 # Changelog
 
-### Unreleased
+### 9.1.1
 
 - **security:** a `$text` condition can no longer search private and protected fields. Such a condition does not name the fields it searches, they are those of the text index of the collection, so the check of `query` did not see them: with `notes: { type: String, access: "private" }` and `schema.index({ name: "text", notes: "text" })`, `GET /Model?query={"$text":{"$search":"zebra"}}` returned the documents whose `notes` contain the word, and `GET /Model/count` counted them. Since 9.1.0 the text score also told how well they match. — CWE-200. [GHSA-gfqv-g446-xpqj]
   - a `$text` condition, at any depth of `query` and in `populate.match`, is answered with `400` and `excluded_field_in_query` when the text index covers a field the request may not read. This holds for every route that takes a `query`, `DELETE /Model` included. With enough access, and with an index over other fields only, it works as before.
