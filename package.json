@@ -70,9 +70,9 @@
     "mongoose": "^8.22.1"
   },
   "resolutions": {
-    "mocha/glob": "^14.0.4",
-    "mocha/minimatch": "^11.0.5",
-    "@swc/cli/minimatch": "^11.0.5"
+    "mocha/glob": "^14.0.6",
+    "mocha/minimatch": "^11.0.8",
+    "@swc/cli/minimatch": "^11.0.8"
   },
   "engines": {
     "node": ">=22"
