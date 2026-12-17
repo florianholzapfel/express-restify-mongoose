@@ -33,6 +33,22 @@ describe("detective", () => {
         },
       }),
     ],
+    // Every place an array of references can be declared in
+    both: { type: [Schema.Types.ObjectId], ref: "Both" },
+    inner: { type: [{ type: Schema.Types.ObjectId, ref: "Inner" }] },
+    shelves: [
+      { products: [{ type: Schema.Types.ObjectId, ref: "ShelfProduct" }] },
+    ],
+    box: new Schema({
+      products: [{ type: Schema.Types.ObjectId, ref: "BoxProduct" }],
+    }),
+    byColor: {
+      type: Map,
+      of: [{ type: Schema.Types.ObjectId, ref: "ColorProduct" }],
+    },
+    dynamics: [{ type: Schema.Types.ObjectId, ref: () => "Customer" }],
+    subjects2: [{ type: Schema.Types.ObjectId, refPath: "subjectModel" }],
+    codes: [String],
     audit: {
       customer: { type: Schema.Types.ObjectId, ref: "Auditor" },
       products: [{ type: Schema.Types.ObjectId, ref: "AuditedProduct" }],
@@ -95,6 +111,28 @@ describe("detective", () => {
     const modelName = detective(mongoose.models.Invoice, "products");
 
     assert.equal(modelName, "Product");
+  });
+
+  it("returns the referenced model name of an array wherever it is declared", () => {
+    const expected = {
+      both: "Both",
+      inner: "Inner",
+      "products.0": "Product",
+      "shelves.products": "ShelfProduct",
+      "box.products": "BoxProduct",
+      "byColor.$*": "ColorProduct",
+      "byColor.red": "ColorProduct",
+    };
+
+    for (const [path, modelName] of Object.entries(expected)) {
+      assert.equal(detective(mongoose.models.Invoice, path), modelName, path);
+    }
+  });
+
+  it("returns undefined for an array that does not name one model", () => {
+    for (const path of ["dynamics", "subjects2", "codes"]) {
+      assert.equal(detective(mongoose.models.Invoice, path), undefined, path);
+    }
   });
 
   it("returns the referenced model name at a deep path", () => {

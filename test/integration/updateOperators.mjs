@@ -1,4 +1,5 @@
 import assert from "assert";
+import mongoose from "mongoose";
 import request from "./request.mjs";
 import { serve } from "../../dist/express-restify-mongoose.js";
 
@@ -572,14 +573,20 @@ export default function (createFn, setup, dismantle) {
         dismantle(app, server, done);
       });
 
-      // As before the option: the keys are no paths of the schema
-      it("PATCH /Customer/:id 200 - does not apply operators", async () => {
-        const { res } = await patch(customer._id, {
+      // As before the option: the keys are no paths of the schema. Mongoose 8
+      // leaves them out of the update, mongoose 9 refuses the update.
+      it("PATCH /Customer/:id - does not apply operators", async () => {
+        const { res, body } = await patch(customer._id, {
           $inc: { age: 1 },
           $unset: { comment: "" },
         });
 
-        assert.equal(res.statusCode, 200);
+        if (mongoose.version.startsWith("8.")) {
+          assert.equal(res.statusCode, 200);
+        } else {
+          assert.equal(res.statusCode, 400);
+          assert.equal(body.name, "MongooseError");
+        }
 
         const document = await stored(customer._id);
 

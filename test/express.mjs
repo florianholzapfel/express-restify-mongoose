@@ -4,6 +4,7 @@ import methodOverride from "method-override";
 
 import accessTests from "./integration/access.mjs";
 import aliasedFieldsTests from "./integration/aliasedFields.mjs";
+import arrayReferencesTests from "./integration/arrayReferences.mjs";
 import contextFilterTests from "./integration/contextFilter.mjs";
 import createTests from "./integration/create.mjs";
 import deleteTests from "./integration/delete.mjs";
@@ -70,6 +71,7 @@ function runTests(createFn) {
     deleteTests(createFn, setup, dismantle);
     accessTests(createFn, setup, dismantle);
     aliasedFieldsTests(createFn, setup, dismantle);
+    arrayReferencesTests(createFn, setup, dismantle);
     contextFilterTests(createFn, setup, dismantle);
     hardeningTests(createFn, setup, dismantle);
     hookTests(createFn, setup, dismantle);

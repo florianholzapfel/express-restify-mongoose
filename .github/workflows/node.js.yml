@@ -19,6 +19,27 @@ jobs:
         node-version: [22.x, 24.x, 26.x]
         # express 4 is the version in the lockfile, 5 is installed over it
         express-version: ["4", "5"]
+        # mongoose 8 is the version in the lockfile, 9 is installed over it.
+        # 9 only runs with the oldest and the newest MongoDB and Node instead
+        # of every combination
+        mongoose-version: ["8"]
+        include:
+          - mongodb-version: "5.0"
+            node-version: 22.x
+            express-version: "4"
+            mongoose-version: "9"
+          - mongodb-version: "5.0"
+            node-version: 22.x
+            express-version: "5"
+            mongoose-version: "9"
+          - mongodb-version: "8.0"
+            node-version: 26.x
+            express-version: "4"
+            mongoose-version: "9"
+          - mongodb-version: "8.0"
+            node-version: 26.x
+            express-version: "5"
+            mongoose-version: "9"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,6 +52,8 @@ jobs:
       - run: yarn --frozen-lockfile
       - if: matrix.express-version != '4'
         run: yarn add --dev express@^${{ matrix.express-version }} @types/express@^${{ matrix.express-version }}
+      - if: matrix.mongoose-version != '8'
+        run: yarn add --dev mongoose@^${{ matrix.mongoose-version }}
       - run: yarn lint
       - run: yarn tsc
       - run: yarn build

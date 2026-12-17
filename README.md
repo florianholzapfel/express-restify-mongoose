@@ -21,6 +21,7 @@ npm install express-restify-mongoose mongoose --save
 
 | This library |  Mongoose   |   MongoDB   |  NodeJS
 | ------------ | ----------- | ----------- | --------
+| > 9.1.2      | 8.x, 9.x    | 5.x - 8.x   | >=22
 | >= 9.0.14    | 8.x         | 5.x - 8.x   | >=22
 | >= 9.0.0     | 8.x         | 3.6.x - 7.x | >=16
 | >= 8.0.0     | 6.x         | 3.6.x - 6.x | >=18
@@ -28,6 +29,14 @@ npm install express-restify-mongoose mongoose --save
 | >= 6.0.0     | 5.8.0 - 6.x | 3.6.x - 6.x | >=6
 | >= 1.0.0     | 4.x         | 2.4 - 3.4   | >=0.10
 | 0.7.5        | 3.x         | 2.4 - 3.0   | *
+
+### Mongoose 9
+
+Mongoose 8.22.1 and later and 9.12.0 and later are supported. Earlier releases of mongoose 9 depend on a version of the `mongodb` driver with a critical vulnerability, and so do all releases of mongoose 8. Use 9.13.0 or later if you can: 9.12 still has a driver with a vulnerability of medium severity, [GHSA-c5cf-gf4q-92vj](https://github.com/advisories/GHSA-c5cf-gf4q-92vj).
+
+Versions of this library up to 9.1.1 must not be used with mongoose 9: they populate arrays of references with documents that a `contextFilter` hides.
+
+Some responses differ between mongoose 8 and 9, the messages of cast errors for example. They are listed in the [changelog](CHANGELOG.md).
 
 ### Express 5
 

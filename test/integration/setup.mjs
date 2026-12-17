@@ -110,11 +110,13 @@ export default function () {
     postSaveError: Boolean,
   });
 
-  HooksSchema.pre("save", true, function (next, done) {
-    next();
-    setTimeout(() => {
-      done(this.preSaveError ? new Error("AsyncPreSaveError") : null);
-    }, 42);
+  // Mongoose 9 passes no `next` to a pre hook, both versions await a promise
+  HooksSchema.pre("save", async function () {
+    await new Promise((resolve) => setTimeout(resolve, 42));
+
+    if (this.preSaveError) {
+      throw new Error("AsyncPreSaveError");
+    }
   });
 
   HooksSchema.post("save", function (doc, next) {

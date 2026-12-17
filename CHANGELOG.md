@@ -1,5 +1,17 @@
 # Changelog
 
+### Unreleased
+
+- mongoose 9 is supported, next to mongoose 8: the range of the peer dependency is now `^8.22.1 || ^9.12.0`. Every mongoose 8 release depends on version 6 of the `mongodb` driver, for which there is no fix of [GHSA-qmhq-mh7j-xr7c](https://github.com/advisories/GHSA-qmhq-mh7j-xr7c). 9.12.0 is the first release of mongoose with a driver that has it, 9.13.0 the first with one that also has the fix of [GHSA-c5cf-gf4q-92vj](https://github.com/advisories/GHSA-c5cf-gf4q-92vj). Nothing changes for an application that stays with mongoose 8.
+  - do not force earlier versions of this library to run with mongoose 9, by ignoring the peer dependency for example. Up to 9.1.1 they do not find the model an array of references names there: such a path is populated with documents that the `contextFilter` of the model hides.
+  - see the [migration guide](https://mongoosejs.com/docs/migrating_to_9.html) of mongoose for what changes in schemas and models. `pre` hooks are no longer passed `next`, for one.
+  - the responses differ with mongoose 9 where mongoose does:
+    - the message of a cast error ends with the name of the model, `Cast to Number failed for value "x" (type string) at path "age" for model "Customer"`, and one for an ObjectId may lack the `because of "BSONError"`.
+    - `PATCH`, `PUT` and `POST /Model/:id` with a key that starts with `$` in the body, `{ "$inc": { "age": 1 } }`, are answered with `400` when `updateOperators` is not set. Mongoose 8 leaves such a key out and writes the others. With `findOneAndUpdate: false` it is still left out.
+    - an operator in `query` that does not exist is answered with `400` as before, but with a `MongooseError` instead of a `CastError`.
+    - a `UUID` is a string like `09190f70-3d30-11e5-8814-0f4df9a59c41` in the response to a write and with `lean: false`, instead of base64.
+    - a document that is created with `upsert` has a version key.
+
 ### 9.1.2
 
 - **security:** the `contextFilter` and the private and protected fields of a model now apply to its documents whatever way a `populate` spells the path. Paths the library could not resolve were populated without the `contextFilter`, and for some of them the documents kept all their fields. — CWE-200, CWE-863. [GHSA-cx65-vp3w-7rq7]

@@ -9,6 +9,7 @@ import { getErrorHandler } from "./errorHandler.js";
 import { moredots } from "./moredots.js";
 import { getApplyPopulateContext } from "./populateContext.js";
 import { Filter, Scope } from "./resource_filter.js";
+import { getElementTypes, SchemaTypeLike } from "./schemaTypes.js";
 import { FilteredKeys, Options } from "./types";
 import {
   buildOperatorUpdate,
@@ -54,6 +55,16 @@ export function operations(
 
     // Kept by the update or delete the query is turned into
     return options.maxTimeMS ? query.maxTimeMS(options.maxTimeMS) : query;
+  }
+
+  /**
+   * A filter hands back the model or a query of it, both count. The types of
+   * their `countDocuments` can not be called as a union with mongoose 9.
+   */
+  function countDocuments(
+    filteredContext: mongoose.Model<unknown> | mongoose.Query<unknown, unknown>
+  ) {
+    return (filteredContext as mongoose.Model<unknown>).countDocuments();
   }
 
   /**
@@ -153,7 +164,7 @@ export function operations(
 
             applyContextFilter(contextModel, req, res, next, (countFilteredContext) => {
               buildQuery<number>(
-                countFilteredContext.countDocuments(),
+                countDocuments(countFilteredContext),
                 {
                   ...req.erm.query,
                   skip: 0,
@@ -182,7 +193,7 @@ export function operations(
 
     applyContextFilter(contextModel, req, res, next, (filteredContext) => {
       buildQuery(
-        filteredContext.countDocuments(),
+        countDocuments(filteredContext),
         withoutDistinct(req)
       )
         .then((count) => {
@@ -393,10 +404,12 @@ export function operations(
 
       for (const [key, value] of Object.entries(src)) {
         const path = contextModel?.schema.path(`${prefix}${key}`) as
-          | { caster?: unknown }
+          | SchemaTypeLike
           | undefined;
+        const isReferenceArray =
+          path !== undefined && getElementTypes(path).some(isReference);
 
-        if (Array.isArray(value) && isReference(path?.caster)) {
+        if (Array.isArray(value) && isReferenceArray) {
           // An array of references. Every element is kept: an id that is
           // sent next to a populated document is still part of the array.
           dst[key] = value.map((element: unknown) =>
@@ -404,7 +417,7 @@ export function operations(
           );
         } else if (isPlainObject(value)) {
           dst[key] =
-            isReference(path) || isReference(path?.caster)
+            isReference(path) || isReferenceArray
               ? value._id
               : depopulate(value, `${prefix}${key}.`);
         } else {
@@ -492,7 +505,7 @@ export function operations(
               $set: cleanBody,
             },
             {
-              new: true,
+              returnDocument: "after",
               upsert: options.upsert,
               runValidators: options.runValidators,
             }
