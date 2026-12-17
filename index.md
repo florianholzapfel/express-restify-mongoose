@@ -97,6 +97,32 @@ request.get({
 })
 ```
 
+## Creating and deleting several documents
+-----------
+
+`POST /Model` takes an array of documents as well as a single one. The response is an array of the documents that were created.
+
+```sh
+curl -X POST http://localhost:3000/api/v1/Customer \
+  -H "Content-Type: application/json" \
+  -d '[{"name":"John"},{"name":"Mike"}]'
+```
+
+> The request is not atomic. Every document is saved on its own: when one of them is invalid the response is an error, but the others may have been created.
+
+[preCreate](#precreate), [access](#access) and [postCreate](#postcreate) run once per request, not once per document. `req.body` and `req.erm.result` are arrays then, a middleware that reads them has to handle both.
+
+`DELETE /Model` deletes all documents that match the [query](#query). The value has to be URL encoded, as `--data-urlencode` does:
+
+```sh
+curl -G -X DELETE http://localhost:3000/api/v1/Customer \
+  --data-urlencode 'query={"_id":{"$in":["<id>","<id>"]}}'
+```
+
+> Without a `query`, every document the [contextFilter](#contextfilter) lets through is deleted. To not offer this route, leave `delete` out of the [methods](#methods) option.
+
+There is no route that updates several documents, use `PATCH /Model/:id` for each of them.
+
 ## Querying
 -----------
 
@@ -620,7 +646,7 @@ preMiddleware: (req, res, next) => {
 #### preCreate
 <span class="label label-primary" title="type">(req, res, next) => {}</span>
 
-Middleware that runs before creating a resource.
+Middleware that runs before creating a resource. `req.body` is an array when the request [creates several documents](#creating-and-deleting-several-documents).
 
 ```js
 preCreate: (req, res, next) => {
@@ -749,7 +775,7 @@ contextFilter: (model, req, done) => {
 #### postCreate
 <span class="label label-primary" title="type">(req, res, next) => {}</span>
 
-Middleware that runs after successfully creating a resource. The unfiltered document is available on `req.erm.result`.
+Middleware that runs after successfully creating a resource. The unfiltered document is available on `req.erm.result`, or an array of them when the request [creates several documents](#creating-and-deleting-several-documents).
 
 ```js
 postCreate: (req, res, next) => {
