@@ -11,8 +11,8 @@ version: 5
 ```js
 {
   "dependencies": {
-    "express-restify-mongoose": "^5.0.0",
-    "mongoose": "^4.0.0"
+    "express-restify-mongoose": "^9.1.2",
+    "mongoose": "^8.22.1"
   }
 }
 ```
@@ -20,10 +20,10 @@ version: 5
 **From the command line**
 
 ```js
-npm install express-restify-mongoose --save
+npm install express-restify-mongoose mongoose --save
 ```
 
-> While the source and examples are now written in ES2015, the module is transpiled and published as ES5 using Babel and remains fully compatible with Node 0.10 and newer.
+> `mongoose` is a peer dependency: the library uses the version your application installs. The supported versions of Node.js, mongoose and MongoDB are listed in the [README](https://github.com/florianholzapfel/express-restify-mongoose#compatibility).
 
 ### Express 4 app
 
@@ -83,15 +83,15 @@ request.get({
   qs: {
     query: JSON.stringify({
       $or: [{
-        name: '~Another'
+        name: { $regex: '^Another' }
       }, {
         $and: [{
-          name: '~Product'
+          name: { $regex: '^Product' }
         }, {
-          price: '<=10'
+          price: { $lte: 10 }
         }]
       }],
-      price: 20
+      inStock: true
     })
   }
 })
@@ -100,7 +100,7 @@ request.get({
 ## Querying
 -----------
 
-All the following parameters (sort, skip, limit, query, populate, select and distinct) support the entire mongoose feature set.
+The following parameters are checked before they reach mongoose. A request with a value that is not accepted is answered with `400` and the message `invalid_json_query`.
 
 > When passing values as objects or arrays in URLs, they must be valid JSON.
 
@@ -131,7 +131,7 @@ GET /Customer?limit=10
 
 ### Query
 
-Supports all operators ($regex, $gt, $gte, $lt, $lte, $ne, etc.)
+Supports the query operators of MongoDB (`$regex`, `$gt`, `$gte`, `$lt`, `$lte`, `$ne`, etc.), except those that run JavaScript on the server: `$where`, `$function` and `$accumulator` are never accepted. Regular expressions can be turned off with [allowRegex](#allowregex).
 
 ```
 GET /Customer?query={"name":"Bob"}
@@ -198,8 +198,8 @@ After a field is removed from the text index in the schema, drop the old index i
 
 ```js
 restify.serve(router, mongoose.model('Invoice', new mongoose.Schema({
-  customer: [{ type: mongoose.Schema.Types.ObjectId }],
-  products: [{ type: mongoose.Schema.Types.ObjectId }]
+  customer: { type: mongoose.Schema.Types.ObjectId, ref: 'Customer' },
+  products: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Product' }]
 })))
 ```
 
@@ -239,7 +239,7 @@ const uri = restify.serve(router, model[, options])
 // uri = '/api/v1/Model'
 ```
 
-**router**: `express.Router()` instance (Express 4), `app` object (Express 3) or `server` object (restify)
+**router**: `express.Router()` instance or `app` object
 
 **model**: mongoose model
 
@@ -257,6 +257,8 @@ const uri = restify.serve(router, model[, options])
 - [upsert](#upsert)
 - [readPreference](#readpreference)
 - [totalCountHeader](#totalcountheader)
+- [limit](#limit-option)
+- [maxTimeMS](#maxtimems)
 - [private](#private)
 - [protected](#protected)
 - [lean](#lean)
@@ -272,6 +274,7 @@ const uri = restify.serve(router, model[, options])
 - [preDelete](#predelete)
 - [access](#access)
 - [contextFilter](#contextfilter)
+- [modelFactory](#modelfactory)
 - [postCreate](#postcreate)
 - [postRead](#postread)
 - [postUpdate](#postupdate)
@@ -308,6 +311,8 @@ version: '/v1/Entities/:id'
 
 Enable support for [restify](https://www.npmjs.com/package/restify) instead of [express](https://www.npmjs.com/package/express).
 
+> This option is no longer tested. Versions of restify up to 11 can not be loaded on the versions of Node.js this library supports.
+
 #### name
 <span class="label label-primary" title="type">string</span><span class="label label-success" title="default">model name</span>
 
@@ -316,7 +321,9 @@ Endpoint name
 #### allowRegex
 <span class="label label-primary" title="type">boolean</span><span class="label label-success" title="default">true</span>
 
-Whether or not regular expressions should be executed. Setting it to `true` will protect against ReDoS, see [issue #195](https://github.com/florianholzapfel/express-restify-mongoose/issues/195) for details.
+Whether a request may filter by regular expressions. Set it to `false` to protect against ReDoS, see [issue #195](https://github.com/florianholzapfel/express-restify-mongoose/issues/195) for details.
+
+With `false`, a request that uses `$regex`, `$options`, `$regexMatch`, `$regexFind`, `$regexFindAll` or `$jsonSchema` in `query` or in the `match` of a `populate` is answered with `400`.
 
 #### runValidators
 <span class="label label-primary" title="type">boolean</span><span class="label label-success" title="default">false</span>
@@ -411,6 +418,28 @@ Headers: {
 
 Response to `GET /Customer`: no count header, no count query.
 
+#### limit {#limit-option}
+<span class="label label-primary" title="type">number</span>
+
+The highest number of documents `GET /Model` returns. A request can ask for fewer with the [limit](#limit) parameter. This number is used if it asks for more, for `limit=0` or does not set a limit. Without the option, a request without a limit returns all documents that match.
+
+It does not apply to `distinct` queries, to `DELETE /Model` and to populated documents.
+
+```js
+limit: 100
+```
+
+#### maxTimeMS
+<span class="label label-primary" title="type">number</span><span class="label label-info" title="version">9.0.21</span>
+
+The time in milliseconds the database may spend on a query before it is aborted. Without it, nothing limits what a query of a client costs.
+
+It applies to the queries of a route that read, update by id or delete, and to those of a populate at every level. It does not apply to the creation and saving of documents.
+
+```js
+maxTimeMS: 5000
+```
+
 #### private
 <span class="label label-primary" title="type">array</span>
 
@@ -428,8 +457,8 @@ Defined in mongoose schema
 
 ```js
 new Schema({
-  topSecret: { type: String, access: 'protected' },
-  fields: { type: String, access: 'protected' }
+  topSecret: { type: String, access: 'private' },
+  fields: { type: String, access: 'private' }
 })
 ```
 
@@ -458,7 +487,7 @@ new Schema({
 #### lean
 <span class="label label-primary" title="type">boolean</span><span class="label label-success" title="default">true</span>
 
-Whether or not mongoose should use `.lean()` to convert results to plain old JavaScript objects. This is bad for performance, but allows returning virtuals, getters and setters.
+Whether or not mongoose should use `.lean()` to convert results to plain old JavaScript objects. Setting it to `false` is bad for performance, but allows returning virtuals and getters.
 
 #### updateOperators
 <span class="label label-primary" title="type">array</span><span class="label label-success" title="default">[]</span>
@@ -513,7 +542,7 @@ Whether to use `.findOneAndUpdate()` or `.findById()` and then `.save()`, allowi
 #### findOneAndRemove
 <span class="label label-primary" title="type">boolean</span><span class="label label-success" title="default">true</span>
 
-Whether to use `.findOneAndRemove()` or `.findById()` and then `.remove()`, allowing document middleware to be called. For more information regarding mongoose middleware, [read the docs](http://mongoosejs.com/docs/middleware.html).
+Whether to use `.findOneAndDelete()` or to load the document and then call `.deleteOne()` on it, allowing document middleware to be called. For more information regarding mongoose middleware, [read the docs](http://mongoosejs.com/docs/middleware.html).
 
 #### updateDeep
 <span class="label label-primary" title="type">boolean</span><span class="label label-success" title="default">true</span><span class="label label-info" title="version">9.0.4</span>
@@ -605,7 +634,7 @@ Response to `DELETE /Customer/:id`: `404`, the route does not exist.
 #### preMiddleware
 <span class="label label-primary" title="type">(req, res, next) => {}</span>
 
-Middleware that runs before [preCreate](#preCreate), [preRead](#preRead), [preUpdate](#preUpdate) and [preDelete](#preDelete).
+Middleware that runs before [preCreate](#precreate), [preRead](#preread), [preUpdate](#preupdate) and [preDelete](#predelete).
 
 ##### Example
 
@@ -661,7 +690,7 @@ When `findOneAndUpdate: false`, the document is available which is useful for au
 ```js
 findOneAndUpdate: false,
 preUpdate: (req, res, next) => {
-  if (req.erm.document.user !== req.user._id) {
+  if (!req.erm.document.user.equals(req.user._id)) {
     return res.sendStatus(401)
   }
 
@@ -689,7 +718,7 @@ When `findOneAndRemove: false`, the document is available which is useful for au
 ```js
 findOneAndRemove: false,
 preDelete: (req, res, next) => {
-  if (req.erm.document.user !== req.user._id) {
+  if (!req.erm.document.user.equals(req.user._id)) {
     return res.sendStatus(401)
   }
 
@@ -703,9 +732,11 @@ preDelete: (req, res, next) => {
 ```
 
 #### access
-<span class="label label-primary" title="type">(req[, done]) => {}</span>
+<span class="label label-primary" title="type">(req) => {}</span>
 
-Returns or yields 'private', 'protected' or 'public'. It is called on GET, POST and PUT requests and filters out the fields defined in [private](#private) and [protected](#protected).
+Returns 'private', 'protected' or 'public', or a promise of one of them. It decides which of the fields defined in [private](#private) and [protected](#protected) a request can read, write and use in a query.
+
+> `access` does not decide whether a request is allowed, only which fields it has access to. It is not called on `DELETE /Model/:id`, which returns no fields. To refuse requests, use [preMiddleware](#premiddleware). To restrict them to some documents, use [contextFilter](#contextfilter).
 
 ##### Examples
 
@@ -724,12 +755,14 @@ access: (req) => {
 Async
 
 ```js
-access: (req, done) => {
-  performAsyncLogic((err, result) => {
-    done(err, result ? 'public' : 'private')
-  })
+access: async (req) => {
+  const user = await findUser(req)
+
+  return user && user.isAdmin ? 'private' : 'public'
 }
 ```
+
+When the promise is rejected with an error, the request is answered through [onError](#onerror).
 
 #### contextFilter
 <span class="label label-primary" title="type">(model, req, done) => {}</span>
@@ -745,6 +778,19 @@ contextFilter: (model, req, done) => {
   }))
 }
 ```
+
+#### modelFactory
+<span class="label label-primary" title="type">{ getModel: (req) => {} }</span>
+
+Selects the model of each request, for an application with a database per tenant for example. `getModel` returns the model or a promise of it. The routes, and the fields that are private and protected on them, are those of the model that is passed to `serve`. The fields the schema of the returned model marks with `access` are excluded as well.
+
+```js
+modelFactory: {
+  getModel: (req) => getTenantConnection(req).model('Customer')
+}
+```
+
+When `getModel` fails, the request is answered with `500` through [onError](#onerror).
 
 #### postCreate
 <span class="label label-primary" title="type">(req, res, next) => {}</span>
@@ -765,7 +811,7 @@ postCreate: (req, res, next) => {
 #### postRead
 <span class="label label-primary" title="type">(req, res, next) => {}</span>
 
-Middleware that runs after successfully reading a resource. The unfiltered document(s), or object(s) when `lean: false`, is available on `req.erm.result`.
+Middleware that runs after successfully reading a resource. The unfiltered object(s), or mongoose document(s) when `lean: false`, is available on `req.erm.result`.
 
 ```js
 postRead: (req, res, next) => {
@@ -781,7 +827,7 @@ postRead: (req, res, next) => {
 #### postUpdate
 <span class="label label-primary" title="type">(req, res, next) => {}</span>
 
-Middleware that runs after successfully updating a resource. The unfiltered document, or object when `lean: false`, is available on `req.erm.result`.
+Middleware that runs after successfully updating a resource. The unfiltered mongoose document is available, also with `lean: true`, on `req.erm.result`.
 
 ```js
 postUpdate: (req, res, next) => {
@@ -832,7 +878,7 @@ Async (using promises)
 
 ```js
 outputFn: (req, res) => {
-  return performAsyncLogic().then() => {
+  return performAsyncLogic().then(() => {
     const result = req.erm.result         // filtered object
     const statusCode = req.erm.statusCode // 200 or 201
 
@@ -871,28 +917,22 @@ postProcess: (req, res) => {
 ```
 
 #### onError
-<span class="label label-primary" title="type">(err, req, res, next) => {}</span><span class="label label-success" title="default">serialize the entire error, except stack</span>
-
-> Leaving this as default may leak information about your database
+<span class="label label-primary" title="type">(err, req, res, next) => {}</span><span class="label label-success" title="default">send the name and message of the error</span>
 
 Function used to output an error.
+
+The default sends the `name` and `message` of an error. For the validation and cast errors of mongoose it also sends what describes the request, such as `path` and `value`. The message of a database error is replaced, except for duplicate keys.
+
+> The messages of errors your own middleware passes on are sent as they are. Pass a function to send less.
 
 ##### Example
 
 ```js
 onError: (err, req, res, next) => {
-  const statusCode = req.erm.statusCode // 400 or 404
+  const statusCode = req.erm.statusCode // 400, 404 or 500
 
   res.status(statusCode).json({
     message: err.message
   })
 }
 ```
-
-### defaults
-
-```js
-restify.defaults(options)
-```
-
-**options**: same as above, sets this object as the defaults for anything served afterwards
