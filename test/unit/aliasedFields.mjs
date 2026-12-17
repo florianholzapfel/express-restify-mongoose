@@ -15,6 +15,14 @@ describe("aliasedFields", () => {
     },
     host: PlayerSchema,
     players: [PlayerSchema],
+    crew: {
+      caller: PlayerSchema,
+      helpers: [PlayerSchema],
+      security: { head: PlayerSchema },
+      notes: {},
+      label: { type: String, alias: "tag" },
+      tag: String,
+    },
   });
 
   it("removes an alias next to its field", () => {
@@ -111,6 +119,59 @@ describe("aliasedFields", () => {
         players: [{ nickname: "new" }, { nick: "only" }, "id"],
       }
     );
+  });
+
+  it("removes an alias in a subdocument below a nested path", () => {
+    assert.deepStrictEqual(
+      withoutShadowingAliases(schema, {
+        crew: {
+          caller: { nickname: "new", nick: "old" },
+          security: { head: { nick: "old", nickname: "new" } },
+        },
+      }),
+      {
+        crew: {
+          caller: { nickname: "new" },
+          security: { head: { nickname: "new" } },
+        },
+      }
+    );
+  });
+
+  it("removes an alias in the subdocuments of an array below a nested path", () => {
+    assert.deepStrictEqual(
+      withoutShadowingAliases(schema, {
+        crew: {
+          helpers: [{ nickname: "new", nick: "old" }, { nick: "only" }, "id"],
+        },
+      }),
+      {
+        crew: { helpers: [{ nickname: "new" }, { nick: "only" }, "id"] },
+      }
+    );
+  });
+
+  it("removes an alias below a nested path that is part of a key with dots", () => {
+    assert.deepStrictEqual(
+      withoutShadowingAliases(schema, {
+        crew: { "security.head": { nickname: "new", nick: "old" } },
+      }),
+      {
+        crew: { "security.head": { nickname: "new" } },
+      }
+    );
+  });
+
+  it("keeps a key below a nested path that has the name of an alias", () => {
+    const body = { crew: { label: "a", tag: "b" } };
+
+    assert.deepStrictEqual(withoutShadowingAliases(schema, body), body);
+  });
+
+  it("keeps the value of a mixed path below a nested path", () => {
+    const body = { crew: { notes: { nickname: "a", nick: "b" } } };
+
+    assert.deepStrictEqual(withoutShadowingAliases(schema, body), body);
   });
 
   it("handles each document of a list", () => {
