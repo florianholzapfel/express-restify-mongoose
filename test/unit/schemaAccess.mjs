@@ -98,6 +98,29 @@ describe("getSchemaAccess", () => {
     });
   });
 
+  it("lists arrays by the type of their elements wherever they are declared", () => {
+    const schema = new Schema({
+      contact: { codes: [{ type: String, access: "private" }] },
+      items: [{ codes: [{ type: String, access: "private" }] }],
+      box: new Schema({ codes: [{ type: String, access: "private" }] }),
+      byColor: { type: Map, of: [{ type: String, access: "private" }] },
+      owners: [
+        { type: Schema.Types.ObjectId, ref: "Owner", access: "protected" },
+      ],
+    });
+
+    const { private: privatePaths, protected: protectedPaths } =
+      getSchemaAccess(schema);
+
+    assert.deepEqual(privatePaths.sort(), [
+      "box.codes",
+      "byColor.$*",
+      "contact.codes",
+      "items.codes",
+    ]);
+    assert.deepEqual(protectedPaths, ["owners"]);
+  });
+
   it("ends on a schema that contains itself", () => {
     const schema = new Schema({
       name: String,

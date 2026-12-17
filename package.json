@@ -67,7 +67,7 @@
     "typescript": "^5.9.3"
   },
   "peerDependencies": {
-    "mongoose": "^8.22.1"
+    "mongoose": "^8.22.1 || ^9.12.0"
   },
   "resolutions": {
     "mocha/glob": "^14.0.6",

@@ -14,6 +14,11 @@ export default function (createFn, setup, dismantle) {
   const randomId = new mongoose.Types.ObjectId().toHexString();
   const updateMethods = ["PATCH", "POST", "PUT"];
 
+  // Mongoose 9 names the model in the message of every cast error
+  const castErrorModel = mongoose.version.startsWith("8.")
+    ? ""
+    : ' for model "Customer"';
+
   describe("Update documents", () => {
     describe("findOneAndUpdate: true", () => {
       let app = createFn();
@@ -157,7 +162,7 @@ export default function (createFn, setup, dismantle) {
               assert.deepEqual(body, {
                 kind: "Number",
                 message:
-                  'Cast to Number failed for value "not a number" (type string) at path "age"',
+                  `Cast to Number failed for value "not a number" (type string) at path "age"${castErrorModel}`,
                 name: "CastError",
                 path: "age",
                 stringValue: '"not a number"',
@@ -741,12 +746,12 @@ export default function (createFn, setup, dismantle) {
                 name: "ValidationError",
                 _message: "Customer validation failed",
                 message:
-                  'Customer validation failed: age: Cast to Number failed for value "not a number" (type string) at path "age"',
+                  `Customer validation failed: age: Cast to Number failed for value "not a number" (type string) at path "age"${castErrorModel}`,
                 errors: {
                   age: {
                     kind: "Number",
                     message:
-                      'Cast to Number failed for value "not a number" (type string) at path "age"',
+                      `Cast to Number failed for value "not a number" (type string) at path "age"${castErrorModel}`,
                     name: "CastError",
                     path: "age",
                     stringValue: '"not a number"',
