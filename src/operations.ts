@@ -10,7 +10,7 @@ import { moredots } from "./moredots.js";
 import { getApplyPopulateContext } from "./populateContext.js";
 import { Filter, Scope } from "./resource_filter.js";
 import { getElementTypes, SchemaTypeLike } from "./schemaTypes.js";
-import { FilteredKeys, Options } from "./types";
+import { CreateError, FilteredKeys, Options } from "./types";
 import {
   buildOperatorUpdate,
   getUpdateOperators,
@@ -22,6 +22,7 @@ export function operations(
   model: mongoose.Model<unknown>,
   options: Pick<
     Options,
+    | "bulkCreateErrors"
     | "contextFilter"
     | "findOneAndRemove"
     | "findOneAndUpdate"
@@ -370,15 +371,40 @@ export function operations(
 
     req.body = withoutShadowingAliases(contextModel.schema, req.body);
 
-    contextModel
-      .create(req.body)
+    const create = async () => {
+      if (!options.bulkCreateErrors || !Array.isArray(req.body)) {
+        return contextModel.create(req.body);
+      }
+
+      // One item for each document of the body: what was created, or the error
+      const items: unknown[] = await contextModel.create(req.body, {
+        aggregateErrors: true,
+      });
+      const createErrors: CreateError[] = [];
+
+      const created = items.filter((item, index) => {
+        if (item instanceof contextModel) {
+          return true;
+        }
+
+        createErrors.push({ index, error: item });
+
+        return false;
+      });
+
+      req.erm.createErrors = createErrors;
+
+      return created;
+    };
+
+    create()
       .then((item) => {
         // @ts-expect-error this is fine 🐶🔥
         return contextModel.populate(item, req.erm.query?.populate || []);
       })
       .then((item) => {
         req.erm.result = item as unknown as Record<string, unknown>;
-        req.erm.statusCode = 201;
+        req.erm.statusCode = req.erm.createErrors?.length ? 207 : 201;
 
         next();
       })

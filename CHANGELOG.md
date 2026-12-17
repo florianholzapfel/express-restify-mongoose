@@ -12,6 +12,7 @@
     - a `UUID` is a string like `09190f70-3d30-11e5-8814-0f4df9a59c41` in the response to a write and with `lean: false`, instead of base64.
     - a document that is created with `upsert` has a version key.
 - **fix:** `POST /Model` with an array generates an `_id` for the documents whose `_id` is `null`, as it does for a single document.
+- the new option `bulkCreateErrors` answers `POST /Model` with an array with the result of every document, `{ status: 201, document }` or `{ status: 400, error }`, and the status `207` when at least one was not created. Without it, which is the default, the response is the first error, although the other documents may have been created. [#369](https://github.com/florianholzapfel/express-restify-mongoose/issues/369)
 - the README describes how to create several documents with `POST /Model` and to delete several with `DELETE /Model`.
 
 ### 9.1.2
