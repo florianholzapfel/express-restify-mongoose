@@ -55,6 +55,7 @@ jobs:
       - if: matrix.mongoose-version != '8'
         run: yarn add --dev mongoose@^${{ matrix.mongoose-version }}
       - run: yarn lint
+      - run: yarn format:check
       - run: yarn tsc
       - run: yarn build
       - run: yarn test

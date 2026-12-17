@@ -32,6 +32,8 @@
     "build": "run-p build:*",
     "build:cjs": "swc src --config module.type=commonjs --strip-leading-paths --out-dir dist",
     "build:dts": "tsup src/express-restify-mongoose.ts --dts-only",
+    "format": "prettier --write src test examples index.d.ts",
+    "format:check": "prettier --check src test examples index.d.ts",
     "lint": "eslint . --ext .js,.mjs,.ts",
     "test": "run-s test:*",
     "pretest:express": "yarn build:cjs",

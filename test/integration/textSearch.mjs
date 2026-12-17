@@ -27,7 +27,10 @@ export default function (createFn, setup, dismantle) {
   // not read
   const covered = {
     TextIndex: {
-      schema: withIndex({ name: String, notes }, { name: "text", notes: "text" }),
+      schema: withIndex(
+        { name: String, notes },
+        { name: "text", notes: "text" }
+      ),
       doc: { notes: word },
     },
     TextPath: {
@@ -92,11 +95,17 @@ export default function (createFn, setup, dismantle) {
     withIndex({ name: String, notes }, { name: "text" })
   );
 
-  const Open = define("TextOpen", withIndex({ name: String }, { name: "text" }));
+  const Open = define(
+    "TextOpen",
+    withIndex({ name: String }, { name: "text" })
+  );
 
   // The index is only created in the database, and the second model has
   // nothing to hide
-  const Undeclared = define("TextUndeclared", new Schema({ name: String, notes }));
+  const Undeclared = define(
+    "TextUndeclared",
+    new Schema({ name: String, notes })
+  );
   const UndeclaredOpen = define(
     "TextUndeclaredOpen",
     new Schema({ name: String })
@@ -148,7 +157,10 @@ export default function (createFn, setup, dismantle) {
 
     const body = await response.text();
 
-    return { status: response.status, body: body ? JSON.parse(body) : undefined };
+    return {
+      status: response.status,
+      body: body ? JSON.parse(body) : undefined,
+    };
   }
 
   function assertRefused({ status, body }) {
@@ -276,12 +288,7 @@ export default function (createFn, setup, dismantle) {
       });
 
       it(`GET /${name} 200 - private access`, async () => {
-        const { status, body } = await send(
-          "GET",
-          name,
-          { query },
-          "private"
-        );
+        const { status, body } = await send("GET", name, { query }, "private");
 
         assert.equal(status, 200);
         assert.equal(body.length, 1);

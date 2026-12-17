@@ -534,7 +534,13 @@ export default function (createFn, setup, dismantle) {
         assert.equal((await stored(customer._id)).age, 13);
       });
 
-      for (const operator of ["$set", "$unset", "$push", "$addToSet", "$pull"]) {
+      for (const operator of [
+        "$set",
+        "$unset",
+        "$push",
+        "$addToSet",
+        "$pull",
+      ]) {
         it(`PATCH /Customer/:id 400 - refuses ${operator}, which is not in the option`, async () => {
           const { res, body } = await patch(customer._id, {
             [operator]: { comment: "" },

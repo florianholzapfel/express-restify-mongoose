@@ -291,7 +291,10 @@ describe("detective", () => {
       node.add({ children: [node] });
 
       for (let i = 0; i < 5; i++) {
-        node.discriminator(`DetectiveNode${i}`, new Schema({ owner: ref("O") }));
+        node.discriminator(
+          `DetectiveNode${i}`,
+          new Schema({ owner: ref("O") })
+        );
       }
 
       const Tree = mongoose.model("DetectiveTree", new Schema({ node }));
