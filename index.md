@@ -97,6 +97,32 @@ request.get({
 })
 ```
 
+## Creating and deleting several documents
+-----------
+
+`POST /Model` takes an array of documents as well as a single one. The response is an array of the documents that were created.
+
+```sh
+curl -X POST http://localhost:3000/api/v1/Customer \
+  -H "Content-Type: application/json" \
+  -d '[{"name":"John"},{"name":"Mike"}]'
+```
+
+> The request is not atomic. Every document is saved on its own: when one of them is invalid the response is an error, but the others may have been created. Set [bulkCreateErrors](#bulkcreateerrors) to learn which ones.
+
+[preCreate](#precreate), [access](#access) and [postCreate](#postcreate) run once per request, not once per document. `req.body` and `req.erm.result` are arrays then, a middleware that reads them has to handle both.
+
+`DELETE /Model` deletes all documents that match the [query](#query). The value has to be URL encoded, as `--data-urlencode` does:
+
+```sh
+curl -G -X DELETE http://localhost:3000/api/v1/Customer \
+  --data-urlencode 'query={"_id":{"$in":["<id>","<id>"]}}'
+```
+
+> Without a `query`, every document the [contextFilter](#contextfilter) lets through is deleted. To not offer this route, leave `delete` out of the [methods](#methods) option.
+
+There is no route that updates several documents, use `PATCH /Model/:id` for each of them.
+
 ## Querying
 -----------
 
@@ -255,6 +281,7 @@ const uri = restify.serve(router, model[, options])
 - [allowRegex](#allowregex)
 - [runValidators](#runvalidators)
 - [upsert](#upsert)
+- [bulkCreateErrors](#bulkcreateerrors)
 - [readPreference](#readpreference)
 - [totalCountHeader](#totalcountheader)
 - [limit](#limit-option)
@@ -357,6 +384,34 @@ Response to `PATCH /Settings/5f1d7f3c2b1e4a0017a3c9d1` with `{ "theme": "dark" }
   _id: '5f1d7f3c2b1e4a0017a3c9d1',
   theme: 'dark'
 }
+```
+
+#### bulkCreateErrors
+<span class="label label-primary" title="type">boolean</span><span class="label label-success" title="default">false</span><span class="label label-info" title="version">9.2.0</span>
+
+Whether `POST /Model` with an array answers with the result of every document, in the order of the request. Without it the response is the first error, although the other documents may have been created. See [creating several documents](#creating-and-deleting-several-documents).
+
+- The status of the response is `201` when all documents were created and `207` when at least one was not, also when none was.
+- A single document is answered as without the option.
+- In [postCreate](#postcreate), `req.erm.result` holds the created documents and `req.erm.createErrors` the `index` and `error` of the others. It is not called when no document was created. When it changes the number of documents in `req.erm.result`, that is sent as it is.
+- [onError](#onerror) is not called for the error of a document. An error of the request as a whole, such as a [populate](#populate) that can not be resolved, is still answered by `onError`, after the documents were created.
+- An error thrown by a `post('save')` hook is reported for its document, although that one was saved.
+
+##### Example
+
+```js
+restify.serve(router, Customer, {
+  bulkCreateErrors: true
+})
+```
+
+Response to `POST /Customer` with `[{ "name": "John" }, {}]`, when `name` is required:
+
+```js
+[
+  { status: 201, document: { _id: '5f1d7f3c2b1e4a0017a3c9d1', name: 'John' } },
+  { status: 400, error: { name: 'ValidationError', message: '...' } }
+]
 ```
 
 #### readPreference
@@ -649,7 +704,7 @@ preMiddleware: (req, res, next) => {
 #### preCreate
 <span class="label label-primary" title="type">(req, res, next) => {}</span>
 
-Middleware that runs before creating a resource.
+Middleware that runs before creating a resource. `req.body` is an array when the request [creates several documents](#creating-and-deleting-several-documents).
 
 ```js
 preCreate: (req, res, next) => {
@@ -795,12 +850,12 @@ When `getModel` fails, the request is answered with `500` through [onError](#one
 #### postCreate
 <span class="label label-primary" title="type">(req, res, next) => {}</span>
 
-Middleware that runs after successfully creating a resource. The unfiltered document is available on `req.erm.result`.
+Middleware that runs after successfully creating a resource. The unfiltered document is available on `req.erm.result`, or an array of them when the request [creates several documents](#creating-and-deleting-several-documents).
 
 ```js
 postCreate: (req, res, next) => {
   const result = req.erm.result         // unfiltered document or object
-  const statusCode = req.erm.statusCode // 201
+  const statusCode = req.erm.statusCode // 201, or 207 with bulkCreateErrors
 
   performAsyncLogic((err) => {
     next(err)
