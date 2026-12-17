@@ -541,7 +541,8 @@ describe("prepareQuery", () => {
     it("rejects $function nested inside $expr", () => {
       let req = {
         query: {
-          query: '{"$expr":{"$function":{"body":"function(){return true}","args":[],"lang":"js"}}}',
+          query:
+            '{"$expr":{"$function":{"body":"function(){return true}","args":[],"lang":"js"}}}',
         },
       };
 
@@ -598,13 +599,20 @@ describe("prepareQuery", () => {
       ],
       [
         "$regexFind inside $expr",
-        { $expr: { $ne: [{ $regexFind: { input: "$foo", regex: "^b" } }, null] } },
+        {
+          $expr: {
+            $ne: [{ $regexFind: { input: "$foo", regex: "^b" } }, null],
+          },
+        },
       ],
       [
         "$regexFindAll inside $expr",
         {
           $expr: {
-            $gt: [{ $size: { $regexFindAll: { input: "$foo", regex: "^b" } } }, 0],
+            $gt: [
+              { $size: { $regexFindAll: { input: "$foo", regex: "^b" } } },
+              0,
+            ],
           },
         },
       ],
@@ -612,7 +620,10 @@ describe("prepareQuery", () => {
         "$regexMatch nested in $and",
         { $and: [{ $expr: { $regexMatch: { input: "$foo", regex: "^b" } } }] },
       ],
-      ["$jsonSchema", { $jsonSchema: { properties: { foo: { pattern: "^b" } } } }],
+      [
+        "$jsonSchema",
+        { $jsonSchema: { properties: { foo: { pattern: "^b" } } } },
+      ],
     ]) {
       it(`rejects ${name} when allowRegex is false`, () => {
         let req = {
@@ -621,7 +632,11 @@ describe("prepareQuery", () => {
           },
         };
 
-        getPrepareQueryHandler({ ...options, allowRegex: false })(req, {}, next);
+        getPrepareQueryHandler({ ...options, allowRegex: false })(
+          req,
+          {},
+          next
+        );
 
         assertRejected(req);
       });
@@ -633,7 +648,11 @@ describe("prepareQuery", () => {
           },
         };
 
-        getPrepareQueryHandler({ ...options, allowRegex: false })(req, {}, next);
+        getPrepareQueryHandler({ ...options, allowRegex: false })(
+          req,
+          {},
+          next
+        );
 
         assertRejected(req);
       });

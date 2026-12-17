@@ -457,20 +457,16 @@ export class Filter {
    * With `parents: false` a parent of an excluded key is not excluded, for
    * callers that check what is read below the path on their own.
    */
-  isPathExcluded(
-    path: string,
-    options: Scope & { parents?: boolean }
-  ) {
+  isPathExcluded(path: string, options: Scope & { parents?: boolean }) {
     const excluded = this.getExcluded(options);
 
     if (excluded.length === 0) {
       return false;
     }
 
-    const paths = [
-      path,
-      ...resolveAliases(this.getSchemas(options), path),
-    ].map((value) => value.split("."));
+    const paths = [path, ...resolveAliases(this.getSchemas(options), path)].map(
+      (value) => value.split(".")
+    );
 
     return excluded.some((key) => {
       const keys = key.split(".").filter((part) => !isPosition(part));
@@ -519,7 +515,9 @@ export class Filter {
     return [
       ...served.map(([modelName]) => ({ access, modelName })),
       ...Array.from(models)
-        .filter((model) => this.excludedMap.get(model.modelName)?.model !== model)
+        .filter(
+          (model) => this.excludedMap.get(model.modelName)?.model !== model
+        )
         .map((model) => ({ access, modelName: model.modelName, model })),
     ];
   }
@@ -556,9 +554,7 @@ export class Filter {
    * only works with an index that was created in the database, and which keys
    * that one covers is not known.
    */
-  private isTextExcluded(
-    options: Parameters<Filter["getScopes"]>[0]
-  ): boolean {
+  private isTextExcluded(options: Parameters<Filter["getScopes"]>[0]): boolean {
     return this.getScopes(options).some((scope) => {
       if (this.getExcluded(scope).length === 0) {
         return false;
@@ -569,9 +565,7 @@ export class Filter {
 
       return (
         !paths ||
-        paths.some(
-          (path) => path === "$**" || this.isPathExcluded(path, scope)
-        )
+        paths.some((path) => path === "$**" || this.isPathExcluded(path, scope))
       );
     });
   }
@@ -657,10 +651,7 @@ export class Filter {
    * would disclose it: the client learns which documents match, or how they
    * are ordered.
    */
-  isQueryExcluded(
-    queryOptions: QueryOptions | undefined,
-    options: Scope
-  ) {
+  isQueryExcluded(queryOptions: QueryOptions | undefined, options: Scope) {
     if (!queryOptions) {
       return false;
     }
@@ -822,11 +813,7 @@ export class Filter {
    * path from the root of the body, see GHSA-5hhw-6f66-2w72, and by the path
    * it is an alias of, see isPathExcluded.
    */
-  private filterWrittenKeys(
-    value: unknown,
-    options: Scope,
-    prefix = ""
-  ): void {
+  private filterWrittenKeys(value: unknown, options: Scope, prefix = ""): void {
     if (Array.isArray(value)) {
       for (const item of value) {
         this.filterWrittenKeys(item, options, prefix);

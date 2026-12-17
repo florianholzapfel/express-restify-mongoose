@@ -872,10 +872,10 @@ export default function (createFn, setup, dismantle) {
         it("GET /HardeningPost - sets no limit without the option", async () => {
           await get("HardeningPost?populate=owner");
 
-          assert.deepEqual(timeLimits.map(([, maxTimeMS]) => maxTimeMS), [
-            undefined,
-            undefined,
-          ]);
+          assert.deepEqual(
+            timeLimits.map(([, maxTimeMS]) => maxTimeMS),
+            [undefined, undefined]
+          );
         });
 
         it("GET /TimedPost - limits the query", async () => {
@@ -978,7 +978,11 @@ export default function (createFn, setup, dismantle) {
 
         ["FactoryTenant", "FactoryDocumentTenant"].forEach((name) => {
           it(`GET /${name} 200 - excludes the fields of the model`, async () => {
-            for (const path of [name, `${name}/${id}`, `${name}/${id}/shallow`]) {
+            for (const path of [
+              name,
+              `${name}/${id}`,
+              `${name}/${id}/shallow`,
+            ]) {
               const { status, text } = await get(path);
 
               assert.equal(status, 200);
@@ -1043,7 +1047,11 @@ export default function (createFn, setup, dismantle) {
           });
 
           it(`POST and PATCH /${name} - do not write them`, async () => {
-            const body = { name: "Dee", secret: "written", internal: "written" };
+            const body = {
+              name: "Dee",
+              secret: "written",
+              internal: "written",
+            };
 
             const created = await send("POST", name, body);
 

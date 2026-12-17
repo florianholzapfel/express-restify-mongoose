@@ -127,7 +127,7 @@ export function operations(
   const getItems: RequestHandler = function (req, res, next) {
     const contextModel = req.erm.model;
     if (!contextModel) {
-      return errorHandler(new Error('Model is undefined.'), req, res, next);
+      return errorHandler(new Error("Model is undefined."), req, res, next);
     }
 
     if (isDistinctExcluded(req)) {
@@ -163,21 +163,24 @@ export function operations(
                   : "X-Total-Count";
             }
 
-            applyContextFilter(contextModel, req, res, next, (countFilteredContext) => {
-              buildQuery<number>(
-                countDocuments(countFilteredContext),
-                {
+            applyContextFilter(
+              contextModel,
+              req,
+              res,
+              next,
+              (countFilteredContext) => {
+                buildQuery<number>(countDocuments(countFilteredContext), {
                   ...req.erm.query,
                   skip: 0,
                   limit: 0,
-                }
-              )
-                .then((count) => {
-                  req.erm.totalCount = count;
-                  next();
                 })
-                .catch((err) => errorHandler(err, req, res, next));
-            });
+                  .then((count) => {
+                    req.erm.totalCount = count;
+                    next();
+                  })
+                  .catch((err) => errorHandler(err, req, res, next));
+              }
+            );
           } else {
             next();
           }
@@ -189,14 +192,11 @@ export function operations(
   const getCount: RequestHandler = function (req, res, next) {
     const contextModel = req.erm.model;
     if (!contextModel) {
-      return errorHandler(new Error('Model is undefined.'), req, res, next);
+      return errorHandler(new Error("Model is undefined."), req, res, next);
     }
 
     applyContextFilter(contextModel, req, res, next, (filteredContext) => {
-      buildQuery(
-        countDocuments(filteredContext),
-        withoutDistinct(req)
-      )
+      buildQuery(countDocuments(filteredContext), withoutDistinct(req))
         .then((count) => {
           req.erm.result = { count: count };
           req.erm.statusCode = 200;
@@ -210,7 +210,7 @@ export function operations(
   const getShallow: RequestHandler = function (req, res, next) {
     const contextModel = req.erm.model;
     if (!contextModel) {
-      return errorHandler(new Error('Model is undefined.'), req, res, next);
+      return errorHandler(new Error("Model is undefined."), req, res, next);
     }
 
     applyContextFilter(contextModel, req, res, next, (filteredContext) => {
@@ -248,7 +248,7 @@ export function operations(
   const deleteItems: RequestHandler = function (req, res, next) {
     const contextModel = req.erm.model;
     if (!contextModel) {
-      return errorHandler(new Error('Model is undefined.'), req, res, next);
+      return errorHandler(new Error("Model is undefined."), req, res, next);
     }
 
     // A delete has no limit and no offset: MongoDB deletes every document
@@ -277,7 +277,7 @@ export function operations(
   const getItem: RequestHandler = function (req, res, next) {
     const contextModel = req.erm.model;
     if (!contextModel) {
-      return errorHandler(new Error('Model is undefined.'), req, res, next);
+      return errorHandler(new Error("Model is undefined."), req, res, next);
     }
 
     if (isDistinctExcluded(req)) {
@@ -309,7 +309,7 @@ export function operations(
   const deleteItem: RequestHandler = function (req, res, next) {
     const contextModel = req.erm.model;
     if (!contextModel) {
-      return errorHandler(new Error('Model is undefined.'), req, res, next);
+      return errorHandler(new Error("Model is undefined."), req, res, next);
     }
 
     if (options.findOneAndRemove) {
@@ -343,7 +343,7 @@ export function operations(
   const createObject: RequestHandler = function (req, res, next) {
     const contextModel = req.erm.model;
     if (!contextModel) {
-      return errorHandler(new Error('Model is undefined.'), req, res, next);
+      return errorHandler(new Error("Model is undefined."), req, res, next);
     }
 
     req.body = filter.filterBody(req.body || {}, {
@@ -414,7 +414,7 @@ export function operations(
   const modifyObject: RequestHandler = function (req, res, next) {
     const contextModel = req.erm.model;
     if (!contextModel) {
-      return errorHandler(new Error('Model is undefined.'), req, res, next);
+      return errorHandler(new Error("Model is undefined."), req, res, next);
     }
 
     const schema = contextModel.schema;

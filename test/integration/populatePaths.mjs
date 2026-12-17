@@ -62,7 +62,10 @@ export default function (createFn, setup, dismantle) {
     events: [new Schema({ at: String }, { discriminatorKey: "kind" })],
     secrets: {
       elements: [
-        { type: new Schema({ value: String }, { _id: false }), access: "private" },
+        {
+          type: new Schema({ value: String }, { _id: false }),
+          access: "private",
+        },
       ],
       grid: [[privateString()]],
       byKey: { type: Map, of: privateString() },

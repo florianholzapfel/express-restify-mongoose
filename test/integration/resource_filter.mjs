@@ -427,15 +427,16 @@ describe("Resource filter", () => {
             done();
           })
           .catch(done);
-
       });
 
       after((done) => {
         db.models.Customer.deleteMany()
-        .then(() => db.models.Invoice.deleteMany())
-        .then(() => db.models.Product.deleteMany())
-        .then(()=>{done();})
-        .catch(done);
+          .then(() => db.models.Invoice.deleteMany())
+          .then(() => db.models.Product.deleteMany())
+          .then(() => {
+            done();
+          })
+          .catch(done);
       });
 
       it("excludes fields from populated items", (done) => {
@@ -713,13 +714,15 @@ describe("Resource filter", () => {
           });
         })
         .then(() => done())
-        .catch(done);      
+        .catch(done);
     });
 
     after((done) => {
       db.models.Account.deleteMany()
         .then(() => db.models.Customer.deleteMany())
-        .then(()=>{done();})
+        .then(() => {
+          done();
+        })
         .catch(done);
     });
 
