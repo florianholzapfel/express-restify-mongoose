@@ -37,6 +37,93 @@ function filterThroughListRoute(app, path, result) {
 }
 
 describe("serve", () => {
+  describe("count", () => {
+    const WithCount = mongoose.model(
+      "ServeUnitWithCount",
+      new Schema({
+        name: String,
+        count: { type: Number, access: "private" },
+        ssn: { type: String, access: "private" },
+      })
+    );
+
+    // Runs a result through the last handler of the count route
+    async function outputCount(options, result) {
+      const app = fakeApp();
+
+      return new Promise((resolve, reject) => {
+        serve(app, WithCount, {
+          ...options,
+          onError: reject,
+          outputFn: (req) => resolve(req.erm.result),
+        });
+
+        const route = app.routes.find(
+          (route) => route.path === "/api/v1/ServeUnitWithCount/count"
+        );
+
+        route.handlers[route.handlers.length - 1](
+          { method: "GET", erm: { result, statusCode: 200 } },
+          { header: noop },
+          reject
+        );
+      });
+    }
+
+    it("is not removed by an excluded field of the same name", async () => {
+      assert.deepEqual(await outputCount({}, { count: 3 }), { count: 3 });
+      assert.deepEqual(await outputCount({}, { count: 0 }), { count: 0 });
+    });
+
+    it("is the number a postRead changes it to", async () => {
+      const postRead = (req, res, next) => {
+        req.erm.result.count = 5;
+        next();
+      };
+
+      assert.deepEqual(await outputCount({ postRead }, { count: 3 }), {
+        count: 5,
+      });
+    });
+
+    it("removes excluded fields a postRead adds", async () => {
+      const postRead = (req, res, next) => {
+        req.erm.result.ssn = "1";
+        req.erm.result.note = "a";
+        next();
+      };
+
+      assert.deepEqual(await outputCount({ postRead }, { count: 3 }), {
+        count: 3,
+        note: "a",
+      });
+    });
+
+    it("removes excluded fields of a result a postRead replaces", async () => {
+      const postRead = (req, res, next) => {
+        req.erm.result = { name: "a", count: 7 };
+        next();
+      };
+
+      assert.deepEqual(await outputCount({ postRead }, { count: 3 }), {
+        name: "a",
+      });
+    });
+
+    it("does not let the field through on the list route", () => {
+      const app = fakeApp();
+
+      serve(app, WithCount, { outputFn: noop });
+
+      assert.deepEqual(
+        filterThroughListRoute(app, "/api/v1/ServeUnitWithCount", [
+          { name: "a", count: 7 },
+        ]),
+        [{ name: "a" }]
+      );
+    });
+  });
+
   describe("private and protected options", () => {
     const WithAccess = mongoose.model(
       "ServeUnitWithAccess",

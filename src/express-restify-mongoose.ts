@@ -194,6 +194,13 @@ export function serve(
     filter,
     filteredKeys
   );
+  const prepareCountOutput = getPrepareOutputHandler(
+    serveOptions,
+    model.modelName,
+    filter,
+    filteredKeys,
+    true
+  );
 
   if (methods.has("get")) {
     app.get(
@@ -217,7 +224,7 @@ export function serve(
       serveOptions.preRead,
       accessMiddleware,
       ops.getCount,
-      prepareOutput
+      prepareCountOutput
     );
   }
 
