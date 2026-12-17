@@ -14,6 +14,7 @@
 - **fix:** `POST /Model` with an array generates an `_id` for the documents whose `_id` is `null`, as it does for a single document.
 - the new option `bulkCreateErrors` answers `POST /Model` with an array with the result of every document, `{ status: 201, document }` or `{ status: 400, error }`, and the status `207` when at least one was not created. Without it, which is the default, the response is the first error, although the other documents may have been created. [#369](https://github.com/florianholzapfel/express-restify-mongoose/issues/369)
 - the README describes how to create several documents with `POST /Model` and to delete several with `DELETE /Model`.
+- **fix:** a field of a subdocument below a nested path is no longer overwritten by its alias in the same body. The fix of 9.1.0 only covered subdocuments directly on the model: with `crew: { caller: PlayerSchema, helpers: [PlayerSchema] }`, `POST /Model` stored the old value an alias held, for both, and `POST`, `PUT` and `PATCH /Model/:id` did for those in an array.
 
 ### 9.1.2
 

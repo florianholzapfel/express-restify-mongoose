@@ -60,6 +60,18 @@ function getChildSchema(schema: mongoose.Schema, path: string) {
 }
 
 /**
+ * Tells whether a path groups other paths of the schema, as `venue` does with
+ * `venue: { city: String }`. It has no type and no schema of its own.
+ */
+function isNestedPath(schema: mongoose.Schema, path: string): boolean {
+  try {
+    return schema.pathType(path) === "nested";
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Removes the aliases of the fields a body has a value for as well.
  *
  * A document that is converted with virtuals has the value of a field once
@@ -73,10 +85,14 @@ function getChildSchema(schema: mongoose.Schema, path: string) {
  * single ones and those in an array. A body that only has the alias is not
  * changed.
  */
-export function withoutShadowingAliases<T>(schema: mongoose.Schema, src: T): T {
+export function withoutShadowingAliases<T>(
+  schema: mongoose.Schema,
+  src: T,
+  prefix = ""
+): T {
   if (Array.isArray(src)) {
     return src.map((element) =>
-      withoutShadowingAliases(schema, element)
+      withoutShadowingAliases(schema, element, prefix)
     ) as unknown as T;
   }
 
@@ -88,16 +104,25 @@ export function withoutShadowingAliases<T>(schema: mongoose.Schema, src: T): T {
   const dst: Record<string, unknown> = {};
 
   for (const [key, value] of Object.entries(body)) {
-    const aliased = getAliased(schema, key);
+    // An alias is a name of the schema itself, it is not looked up below a
+    // nested path
+    const aliased = prefix === "" ? getAliased(schema, key) : undefined;
 
     if (aliased !== undefined && aliased !== key && hasPath(body, aliased)) {
       continue;
     }
 
-    const child = getChildSchema(schema, key);
+    const path = `${prefix}${key}`;
+    const child = getChildSchema(schema, path);
 
     // A schema that contains itself ends with the body
-    dst[key] = child ? withoutShadowingAliases(child, value) : value;
+    if (child) {
+      dst[key] = withoutShadowingAliases(child, value);
+    } else if (isNestedPath(schema, path) && isPlainObject(value)) {
+      dst[key] = withoutShadowingAliases(schema, value, `${path}.`);
+    } else {
+      dst[key] = value;
+    }
   }
 
   return dst as T;
