@@ -190,6 +190,39 @@ export default function (createFn, setup, dismantle) {
       );
     });
 
+    it("POST /Customer 201 - array, generate _id (null) and ignore __v", (done) => {
+      request.post(
+        {
+          url: `${testUrl}/api/v1/Customer`,
+          json: [
+            {
+              _id: null,
+              __v: "1",
+              name: "John",
+            },
+            {
+              _id: null,
+              __v: "1",
+              name: "Mike",
+            },
+          ],
+        },
+        (err, res, body) => {
+          assert.ok(!err);
+          assert.equal(res.statusCode, 201);
+          assert.equal(body.length, 2);
+          assert.ok(body[0]._id);
+          assert.equal(body[0].__v, 0);
+          assert.equal(body[0].name, "John");
+          assert.ok(body[1]._id);
+          assert.equal(body[1].__v, 0);
+          assert.equal(body[1].name, "Mike");
+          assert.notEqual(body[0]._id, body[1]._id);
+          done();
+        }
+      );
+    });
+
     it("POST /Customer 400 - validation error", (done) => {
       request.post(
         {

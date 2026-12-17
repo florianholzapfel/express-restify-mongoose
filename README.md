@@ -48,6 +48,30 @@ app.set("query parser", "extended");
 
 Parameters sent as JSON, such as `sort={"name":1}`, work with both parsers.
 
+## Creating and deleting several documents
+
+`POST /Model` takes an array of documents as well as a single one. The response is an array of the documents that were created:
+
+```sh
+curl -X POST http://localhost:3000/api/v1/Customer \
+  -H "Content-Type: application/json" \
+  -d '[{"name":"John"},{"name":"Mike"}]'
+```
+
+- The request is not atomic. Every document is saved on its own: when one of them is invalid the response is an error, but the others may have been created.
+- `preCreate`, `access` and `postCreate` run once per request, not once per document. `req.body` and `req.erm.result` are arrays then, a middleware that reads them has to handle both.
+
+`DELETE /Model` deletes all documents that match the `query`. The value has to be URL encoded, as `--data-urlencode` does:
+
+```sh
+curl -G -X DELETE http://localhost:3000/api/v1/Customer \
+  --data-urlencode 'query={"_id":{"$in":["<id>","<id>"]}}'
+```
+
+Without a `query`, every document the `contextFilter` lets through is deleted.
+
+There is no route that updates several documents, use `PATCH /Model/:id` for each of them.
+
 ## Contributing
 
 Found a bug or have a suggestion to make? Have a look at [issues or open a new one](https://github.com/florianholzapfel/express-restify-mongoose/issues).
