@@ -131,14 +131,14 @@ export default function (createFn, setup, dismantle) {
             assert.equal(res.statusCode, 204);
 
             db.models.Customer.find({})
-            .then((customers) => {
-              assert.equal(customers.length, 2);
-              customers.forEach((customer) => {
-                assert.ok(customer.name !== "John");
-              });
-              done();
-            })
-            .catch(done);
+              .then((customers) => {
+                assert.equal(customers.length, 2);
+                customers.forEach((customer) => {
+                  assert.ok(customer.name !== "John");
+                });
+                done();
+              })
+              .catch(done);
           }
         );
       });
@@ -285,11 +285,11 @@ export default function (createFn, setup, dismantle) {
             db.models.Customer.find({})
               .then((customers) => {
                 assert.equal(customers.length, 2);
-            
+
                 customers.forEach((customer) => {
                   assert.ok(customer.name !== "John");
                 });
-            
+
                 done();
               })
               .catch(done);

@@ -191,11 +191,12 @@ export default function () {
   }
 
   function close(callback) {
-    mongoose.connection.close()
-      .then(()=>{
-        callback()
+    mongoose.connection
+      .close()
+      .then(() => {
+        callback();
       })
-      .catch(callback)
+      .catch(callback);
   }
 
   return {

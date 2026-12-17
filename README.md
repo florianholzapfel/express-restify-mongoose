@@ -106,12 +106,14 @@ You need Node.js 22 or later, [Yarn](https://classic.yarnpkg.com/) 1.x and, for 
 ```sh
 yarn --frozen-lockfile
 yarn lint
+yarn format:check
 yarn tsc
 yarn build
 yarn test
 ```
 
-- The tests import the compiled code from `dist/`: run `yarn build` again after a change in `src/`.
+- `yarn format` formats the code.
+- The tests import the compiled code from `dist/`. Every test script compiles it first; `yarn build` also writes the type declarations.
 - `yarn test:unit` needs no database.
 - `yarn test:express` and `yarn test:filter` connect to `mongodb://localhost/database`, or to the URI in the environment variable `MONGO_URL`.
 - `yarn test` runs all three.

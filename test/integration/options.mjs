@@ -606,7 +606,12 @@ export default function (createFn, setup, dismantle) {
       ["negative skip", { skip: -1 }],
       [
         "negative limit in populate options",
-        { populate: JSON.stringify({ path: "favorites", options: { limit: -3 } }) },
+        {
+          populate: JSON.stringify({
+            path: "favorites",
+            options: { limit: -3 },
+          }),
+        },
       ],
     ]) {
       it(`GET /Customer 400 - ${name}`, (done) => {
@@ -1875,17 +1880,27 @@ export default function (createFn, setup, dismantle) {
       ],
       [
         "$regexFind in $expr",
-        { $expr: { $ne: [{ $regexFind: { input: "$name", regex: "^B" } }, null] } },
+        {
+          $expr: {
+            $ne: [{ $regexFind: { input: "$name", regex: "^B" } }, null],
+          },
+        },
       ],
       [
         "$regexFindAll in $expr",
         {
           $expr: {
-            $gt: [{ $size: { $regexFindAll: { input: "$name", regex: "^B" } } }, 0],
+            $gt: [
+              { $size: { $regexFindAll: { input: "$name", regex: "^B" } } },
+              0,
+            ],
           },
         },
       ],
-      ["$jsonSchema", { $jsonSchema: { properties: { name: { pattern: "^B" } } } }],
+      [
+        "$jsonSchema",
+        { $jsonSchema: { properties: { name: { pattern: "^B" } } } },
+      ],
     ]) {
       it(`GET /Customer 400 - ${name} in query`, (done) => {
         request.get(

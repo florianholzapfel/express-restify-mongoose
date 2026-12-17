@@ -1246,8 +1246,6 @@ export default function (createFn, setup, dismantle) {
                   done();
                 })
                 .catch(done);
-
-            
             }
           );
         });
@@ -1492,7 +1490,9 @@ export default function (createFn, setup, dismantle) {
         { path: "customer", populate: { path: "purchases.item" } },
         { path: "customer", populate: { path: "returns purchases.item" } },
       ].forEach((populate) => {
-        it(`GET /Invoice?populate=${JSON.stringify(populate)} 200 - filters nested populate`, (done) => {
+        it(`GET /Invoice?populate=${JSON.stringify(
+          populate
+        )} 200 - filters nested populate`, (done) => {
           request.get(
             {
               url: `${testUrl}/api/v1/Invoice`,
@@ -1579,10 +1579,7 @@ export default function (createFn, setup, dismantle) {
           ["/Customer", { sort: "name -age" }],
           ["/Customer", { sort: { comment: -1 } }],
           ["/Customer/count", { query: { age: { $gte: 1 } } }],
-          [
-            "/Invoice",
-            { populate: { path: "customer", match: { age: 12 } } },
-          ],
+          ["/Invoice", { populate: { path: "customer", match: { age: 12 } } }],
           [
             "/Invoice",
             {
@@ -2443,20 +2440,20 @@ export default function (createFn, setup, dismantle) {
               });
 
               db.models.Customer.findById(customer._id)
-              .then((foundCustomer) => {
-                assert.equal(foundCustomer.age, 12);
-                assert.equal(foundCustomer.comment, "Boo");
-                assert.deepEqual(foundCustomer.favorites.toObject(), {
-                  animal: "Boar",
-                  color: "Black",
-                  purchase: {
-                    item: product._id,
-                    number: 1,
-                  },
-                });
-                done();
-              })
-              .catch(done);            
+                .then((foundCustomer) => {
+                  assert.equal(foundCustomer.age, 12);
+                  assert.equal(foundCustomer.comment, "Boo");
+                  assert.deepEqual(foundCustomer.favorites.toObject(), {
+                    animal: "Boar",
+                    color: "Black",
+                    purchase: {
+                      item: product._id,
+                      number: 1,
+                    },
+                  });
+                  done();
+                })
+                .catch(done);
             }
           );
         });
@@ -2491,20 +2488,20 @@ export default function (createFn, setup, dismantle) {
               });
 
               db.models.Customer.findById(customer._id)
-              .then((foundCustomer) => {
-                assert.equal(foundCustomer.age, 12);
-                assert.equal(foundCustomer.comment, "Boo");
-                assert.deepEqual(foundCustomer.favorites.toObject(), {
-                  animal: "Boar",
-                  color: "Black",
-                  purchase: {
-                    item: product._id,
-                    number: 1,
-                  },
-                });
-                done();
-              })
-              .catch(done);            
+                .then((foundCustomer) => {
+                  assert.equal(foundCustomer.age, 12);
+                  assert.equal(foundCustomer.comment, "Boo");
+                  assert.deepEqual(foundCustomer.favorites.toObject(), {
+                    animal: "Boar",
+                    color: "Black",
+                    purchase: {
+                      item: product._id,
+                      number: 1,
+                    },
+                  });
+                  done();
+                })
+                .catch(done);
             }
           );
         });

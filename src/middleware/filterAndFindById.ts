@@ -17,7 +17,7 @@ export function getFilterAndFindByIdHandler(
   const fn: RequestHandler = function filterAndFindById(req, res, next) {
     const contextModel = req.erm.model;
     if (!contextModel) {
-      return errorHandler(new Error('Model is undefined.'), req, res, next);
+      return errorHandler(new Error("Model is undefined."), req, res, next);
     }
 
     if (!req.params.id) {

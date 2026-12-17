@@ -47,11 +47,15 @@ export function getPrepareOutputHandler(
   >,
   modelName: string,
   filter: Filter,
-  filteredKeys?: FilteredKeys
+  filteredKeys?: FilteredKeys,
+  isCount = false
 ) {
   const errorHandler = getErrorHandler(options);
 
   const fn: RequestHandler = function prepareOutput(req, res, next) {
+    // The answer of /count, it is no document of the model
+    const countResult = isCount ? req.erm.result : undefined;
+
     const createdCount = Array.isArray(req.erm.result)
       ? req.erm.result.length
       : 0;
@@ -107,9 +111,16 @@ export function getPrepareOutputHandler(
     })().filter(isDefined);
 
     const callback = () => {
-      // TODO: this will, but should not, filter /count queries
-      if (req.erm.result) {
-        req.erm.result = filter.filterObject(req.erm.result, {
+      const result = req.erm.result;
+
+      if (result) {
+        // Read before the filter, which removes it from the object
+        const count =
+          result === countResult && !Array.isArray(result)
+            ? result.count
+            : undefined;
+
+        req.erm.result = filter.filterObject(result, {
           access: req.access,
           modelName,
           filteredKeys,
@@ -118,6 +129,12 @@ export function getPrepareOutputHandler(
           // @ts-expect-error this is fine 🐶🔥
           populate: req.erm.query?.populate,
         });
+
+        // Put back: the model can have an excluded field named count. A result
+        // that a postRead puts in its place stays filtered.
+        if (typeof count === "number") {
+          req.erm.result = { ...req.erm.result, count };
+        }
       }
 
       // A postCreate that replaced the documents by something else decides

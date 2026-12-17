@@ -39,10 +39,10 @@ function toModelName(ref: unknown): string | undefined {
  * Gets the number of keys in the longest path or virtual of a schema.
  */
 function getDepth(schema: mongoose.Schema): number {
-  return [
-    ...Object.keys(schema.paths),
-    ...Object.keys(schema.virtuals),
-  ].reduce((depth, name) => Math.max(depth, name.split(".").length), 0);
+  return [...Object.keys(schema.paths), ...Object.keys(schema.virtuals)].reduce(
+    (depth, name) => Math.max(depth, name.split(".").length),
+    0
+  );
 }
 
 /**

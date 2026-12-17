@@ -225,7 +225,11 @@ describe("resourceFilter", () => {
         name: "John",
         age: 12,
         returns: [
-          { name: "Squirt Gun", price: 4, department: { name: "Toys", code: 5 } },
+          {
+            name: "Squirt Gun",
+            price: 4,
+            department: { name: "Toys", code: 5 },
+          },
         ],
         purchases: [
           { item: { name: "Sled", price: 42 }, number: 1 },
@@ -397,7 +401,11 @@ describe("resourceFilter", () => {
     it("keeps the keys of other models when the model is known", () => {
       const result = filter.filterObject(
         { amount: "42", customer: { name: "John", age: 12, price: 4 } },
-        { access: "public", modelName: "Invoice", populate: [{ path: "customer" }] }
+        {
+          access: "public",
+          modelName: "Invoice",
+          populate: [{ path: "customer" }],
+        }
       );
 
       assert.deepEqual(result, {
@@ -618,8 +626,11 @@ describe("resourceFilter", () => {
       },
     });
 
-    const isExcluded = (queryOptions, access = "public", modelName = "Customer") =>
-      filter.isQueryExcluded(queryOptions, { access, modelName });
+    const isExcluded = (
+      queryOptions,
+      access = "public",
+      modelName = "Customer"
+    ) => filter.isQueryExcluded(queryOptions, { access, modelName });
 
     it("allows no query options", () => {
       assert.equal(isExcluded(undefined), false);
@@ -784,7 +795,10 @@ describe("resourceFilter", () => {
         isExcluded({ populate: [populate] }, access, "Invoice");
 
       it("allows populate without match", () => {
-        assert.equal(isExcluded({ populate: "customer" }, "public", "Invoice"), false);
+        assert.equal(
+          isExcluded({ populate: "customer" }, "public", "Invoice"),
+          false
+        );
         assert.equal(isInvoiceExcluded({ path: "customer" }), false);
       });
 
