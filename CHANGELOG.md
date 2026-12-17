@@ -14,6 +14,9 @@
 - **fix:** `POST /Model` with an array generates an `_id` for the documents whose `_id` is `null`, as it does for a single document.
 - the new option `bulkCreateErrors` answers `POST /Model` with an array with the result of every document, `{ status: 201, document }` or `{ status: 400, error }`, and the status `207` when at least one was not created. Without it, which is the default, the response is the first error, although the other documents may have been created. [#369](https://github.com/florianholzapfel/express-restify-mongoose/issues/369)
 - the README describes how to create several documents with `POST /Model` and to delete several with `DELETE /Model`.
+- **security:** a request for which an asynchronous `contextFilter` rejects is now answered with `500` through `onError`. The promise the filter returns was not looked at: with `contextFilter: async (model, req, done) => { … }`, a lookup that failed was an unhandled rejection, which ends the process. This holds for every route and for the `contextFilter` of a populated model. — CWE-248.
+  - an error the filter rejects with after it has called `done` is reported as a warning of the process, the request goes on.
+  - `access` and `modelFactory.getModel` may reject without a reason. That ended the process as well, `onError` is now called with an error that has the message `unknown_error`.
 
 ### 9.1.2
 

@@ -5,7 +5,16 @@ import { Options } from "./types";
 export function getErrorHandler(
   options: Pick<Options, "idProperty" | "onError">
 ) {
-  const fn: ErrorRequestHandler = function errorHandler(err, req, res, next) {
+  const fn: ErrorRequestHandler = function errorHandler(
+    reason,
+    req,
+    res,
+    next
+  ) {
+    // A promise can be rejected without a reason. Reading its message would
+    // throw, here and in an onError of the application.
+    const err = reason ?? new Error("unknown_error");
+
     if (
       err.message === STATUS_CODES[404] ||
       (req.params?.id &&
