@@ -25,6 +25,10 @@ export default function (createFn, setup, dismantle) {
       title: { type: String },
       startDate: { type: Date, alias: "startRound1" },
       rounds: [RoundSchema],
+      schedule: {
+        opening: RoundSchema,
+        breaks: [RoundSchema],
+      },
     },
     {
       toObject: { virtuals: true },
@@ -110,6 +114,32 @@ export default function (createFn, setup, dismantle) {
           });
         });
 
+        updateMethods.forEach((method) => {
+          it(`${method} /Game/:id 200 - updates the fields of subdocuments below a nested path`, async () => {
+            const game = await Game.create({
+              schedule: { opening: { date: OLD }, breaks: [{ date: OLD }] },
+            });
+
+            const { res } = await send(
+              method,
+              `${testUrl}/api/v1/Game/${game._id}`,
+              {
+                schedule: {
+                  opening: { date: NEW, day: OLD },
+                  breaks: [{ date: NEW, day: OLD }],
+                },
+              }
+            );
+
+            assert.equal(res.statusCode, 200);
+
+            const stored = await Game.findById(game._id).lean();
+
+            assert.equal(toISO(stored.schedule.opening.date), NEW);
+            assert.equal(toISO(stored.schedule.breaks[0].date), NEW);
+          });
+        });
+
         it("PATCH /Game/:id 200 - the field is written whatever the order of the keys", async () => {
           const game = await Game.create({ startDate: OLD });
 
@@ -134,6 +164,10 @@ export default function (createFn, setup, dismantle) {
             startDate: NEW,
             startRound1: OLD,
             rounds: [{ date: NEW, day: OLD }],
+            schedule: {
+              opening: { date: NEW, day: OLD },
+              breaks: [{ date: NEW, day: OLD }],
+            },
           });
 
           assert.equal(res.statusCode, 201);
@@ -142,6 +176,8 @@ export default function (createFn, setup, dismantle) {
 
           assert.equal(toISO(stored.startDate), NEW);
           assert.equal(toISO(stored.rounds[0].date), NEW);
+          assert.equal(toISO(stored.schedule.opening.date), NEW);
+          assert.equal(toISO(stored.schedule.breaks[0].date), NEW);
         });
       });
     });
