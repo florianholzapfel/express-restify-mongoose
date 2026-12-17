@@ -51,6 +51,25 @@ describe("errorHandler", () => {
     assert.equal(req.erm.statusCode, 400);
   });
 
+  [undefined, null].forEach((reason) => {
+    it(`passes an error to onError when the reason is ${reason}`, () => {
+      const options = {
+        onError: sinon.spy(),
+      };
+
+      const req = {
+        erm: {},
+        params: {},
+      };
+
+      getErrorHandler(options)(reason, req);
+
+      sinon.assert.calledOnce(options.onError);
+      assert.equal(options.onError.firstCall.args[0].message, "unknown_error");
+      assert.equal(req.erm.statusCode, 400);
+    });
+  });
+
   it("sets statusCode 404 and calls onError", () => {
     const options = {
       onError: sinon.spy(),

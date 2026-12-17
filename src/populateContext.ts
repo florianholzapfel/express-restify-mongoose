@@ -1,5 +1,6 @@
 import { Request } from "express";
 import mongoose from "mongoose";
+import { callContextFilter } from "./callContextFilter.js";
 import { Filter, ModelReference } from "./resource_filter.js";
 import { Options } from "./types";
 
@@ -21,26 +22,32 @@ function getConditions(
 ) {
   return new Promise<Record<string, unknown> | undefined>((resolve, reject) => {
     try {
-      contextFilter(model, req, (filteredContext) => {
-        // A filter may call back later, outside of the try around it
-        try {
-          const query = filteredContext as { getFilter?: unknown };
+      callContextFilter(
+        contextFilter,
+        model,
+        req,
+        (filteredContext) => {
+          // A filter may call back later, outside of the try around it
+          try {
+            const query = filteredContext as { getFilter?: unknown };
 
-          if (typeof query?.getFilter !== "function") {
-            return resolve(undefined);
+            if (typeof query?.getFilter !== "function") {
+              return resolve(undefined);
+            }
+
+            const conditions = query.getFilter() as Record<string, unknown>;
+
+            resolve(
+              conditions && Object.keys(conditions).length > 0
+                ? conditions
+                : undefined
+            );
+          } catch (err) {
+            reject(err);
           }
-
-          const conditions = query.getFilter() as Record<string, unknown>;
-
-          resolve(
-            conditions && Object.keys(conditions).length > 0
-              ? conditions
-              : undefined
-          );
-        } catch (err) {
-          reject(err);
-        }
-      });
+        },
+        reject
+      );
     } catch (err) {
       reject(err);
     }
