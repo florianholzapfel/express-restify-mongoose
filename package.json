@@ -34,8 +34,11 @@
     "build:dts": "tsup src/express-restify-mongoose.ts --dts-only",
     "lint": "eslint . --ext .js,.mjs,.ts",
     "test": "run-s test:*",
+    "pretest:express": "yarn build:cjs",
     "test:express": "mocha -R spec ./test/express.mjs --timeout 10s",
+    "pretest:filter": "yarn build:cjs",
     "test:filter": "mocha -R spec ./test/integration/resource_filter.mjs --timeout 10s",
+    "pretest:unit": "yarn build:cjs",
     "test:unit": "mocha -R spec ./test/unit.mjs",
     "tsc": "tsc --noEmit"
   },
