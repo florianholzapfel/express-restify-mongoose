@@ -21,7 +21,7 @@ npm install express-restify-mongoose mongoose --save
 
 | This library |  Mongoose   |   MongoDB   |  NodeJS
 | ------------ | ----------- | ----------- | --------
-| > 9.1.2      | 8.x, 9.x    | 5.x - 8.x   | >=22
+| >= 9.2.0     | 8.x, 9.x    | 5.x - 8.x   | >=22
 | >= 9.0.14    | 8.x         | 5.x - 8.x   | >=22
 | >= 9.0.0     | 8.x         | 3.6.x - 7.x | >=16
 | >= 8.0.0     | 6.x         | 3.6.x - 6.x | >=18
