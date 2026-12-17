@@ -351,12 +351,21 @@ export function operations(
       populate: req.erm.query?.populate,
     });
 
-    if (req.body._id === null) {
-      delete req.body._id;
-    }
+    const versionKey = contextModel.schema.options.versionKey;
 
-    if (contextModel.schema.options.versionKey) {
-      delete req.body[contextModel.schema.options.versionKey];
+    // The body is a document, or an array of documents to create
+    for (const body of Array.isArray(req.body) ? req.body : [req.body]) {
+      if (!isPlainObject(body)) {
+        continue;
+      }
+
+      if (body._id === null) {
+        delete body._id;
+      }
+
+      if (versionKey) {
+        delete body[versionKey];
+      }
     }
 
     req.body = withoutShadowingAliases(contextModel.schema, req.body);

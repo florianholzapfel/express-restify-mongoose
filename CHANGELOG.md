@@ -11,6 +11,8 @@
     - an operator in `query` that does not exist is answered with `400` as before, but with a `MongooseError` instead of a `CastError`.
     - a `UUID` is a string like `09190f70-3d30-11e5-8814-0f4df9a59c41` in the response to a write and with `lean: false`, instead of base64.
     - a document that is created with `upsert` has a version key.
+- **fix:** `POST /Model` with an array generates an `_id` for the documents whose `_id` is `null`, as it does for a single document.
+- the README describes how to create several documents with `POST /Model` and to delete several with `DELETE /Model`.
 
 ### 9.1.2
 
