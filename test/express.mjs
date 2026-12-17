@@ -5,6 +5,7 @@ import methodOverride from "method-override";
 import accessTests from "./integration/access.mjs";
 import aliasedFieldsTests from "./integration/aliasedFields.mjs";
 import arrayReferencesTests from "./integration/arrayReferences.mjs";
+import bulkCreateErrorsTests from "./integration/bulkCreateErrors.mjs";
 import contextFilterTests from "./integration/contextFilter.mjs";
 import createTests from "./integration/create.mjs";
 import deleteTests from "./integration/delete.mjs";
@@ -63,6 +64,7 @@ function dismantle(app, server, callback) {
 function runTests(createFn) {
   describe(createFn.name, () => {
     createTests(createFn, setup, dismantle);
+    bulkCreateErrorsTests(createFn, setup, dismantle);
     readTests(createFn, setup, dismantle);
     textScoreTests(createFn, setup, dismantle);
     textSearchTests(createFn, setup, dismantle);
