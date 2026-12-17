@@ -67,6 +67,13 @@ export type UpdateOperator =
   | "$addToSet"
   | "$pull";
 
+// A document of a `POST /Model` that was not created, see bulkCreateErrors
+export type CreateError = {
+  /** The position of the document in the request */
+  index: number;
+  error: unknown;
+};
+
 export type Options = {
   prefix: `/${string}`;
   version: `/v${number}`;
@@ -91,6 +98,13 @@ export type Options = {
   findOneAndRemove: boolean;
   findOneAndUpdate: boolean;
   upsert: boolean;
+  /**
+   * `true` answers `POST /Model` with an array with the result of every
+   * document, in the order of the request: `{ status: 201, document }` or
+   * `{ status: 400, error }`. The status of the response is 207 when at least
+   * one of them failed.
+   */
+  bulkCreateErrors: boolean;
   preMiddleware: RequestHandler | RequestHandler[];
   preCreate: RequestHandler | RequestHandler[];
   preRead: RequestHandler | RequestHandler[];

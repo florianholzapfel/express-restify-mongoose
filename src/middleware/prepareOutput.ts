@@ -1,10 +1,35 @@
 import { RequestHandler } from "express";
 import { getErrorHandler } from "../errorHandler.js";
 import { Filter } from "../resource_filter.js";
-import { FilteredKeys, Options } from "../types";
+import { serializeErrorBody } from "../serializeErrorBody.js";
+import { CreateError, FilteredKeys, Options } from "../types";
 
 function isDefined<T>(arg: T | undefined): arg is T {
   return typeof arg !== "undefined";
+}
+
+/**
+ * Puts the created documents and the errors of the others in the order of the
+ * request, see the bulkCreateErrors option.
+ */
+function mergeCreateErrors(
+  documents: Record<string, unknown>[],
+  createErrors: CreateError[]
+) {
+  const results: Record<string, unknown>[] = documents.map((document) => ({
+    status: 201,
+    document,
+  }));
+
+  // By ascending index: everything before it is in place already
+  for (const { index, error } of createErrors) {
+    results.splice(index, 0, {
+      status: 400,
+      error: serializeErrorBody(error),
+    });
+  }
+
+  return results;
 }
 
 export function getPrepareOutputHandler(
@@ -27,6 +52,10 @@ export function getPrepareOutputHandler(
   const errorHandler = getErrorHandler(options);
 
   const fn: RequestHandler = function prepareOutput(req, res, next) {
+    const createdCount = Array.isArray(req.erm.result)
+      ? req.erm.result.length
+      : 0;
+
     const postMiddleware = (() => {
       switch (req.method.toLowerCase()) {
         case "get": {
@@ -35,6 +64,21 @@ export function getPrepareOutputHandler(
             : [options.postRead];
         }
         case "post": {
+          if (req.erm.createErrors) {
+            // Nothing was created when every document failed
+            if (
+              Array.isArray(req.erm.result) &&
+              req.erm.result.length === 0 &&
+              req.erm.createErrors.length > 0
+            ) {
+              return [];
+            }
+
+            return Array.isArray(options.postCreate)
+              ? options.postCreate
+              : [options.postCreate];
+          }
+
           if (req.erm.statusCode === 201) {
             return Array.isArray(options.postCreate)
               ? options.postCreate
@@ -74,6 +118,19 @@ export function getPrepareOutputHandler(
           // @ts-expect-error this is fine 🐶🔥
           populate: req.erm.query?.populate,
         });
+      }
+
+      // A postCreate that replaced the documents by something else decides
+      // about the response
+      if (
+        req.erm.createErrors &&
+        Array.isArray(req.erm.result) &&
+        req.erm.result.length === createdCount
+      ) {
+        req.erm.result = mergeCreateErrors(
+          req.erm.result,
+          req.erm.createErrors
+        );
       }
 
       // A function is called by the operation, which leaves its answer here

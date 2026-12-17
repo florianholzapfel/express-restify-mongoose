@@ -48,6 +48,49 @@ app.set("query parser", "extended");
 
 Parameters sent as JSON, such as `sort={"name":1}`, work with both parsers.
 
+## Creating and deleting several documents
+
+`POST /Model` takes an array of documents as well as a single one. The response is an array of the documents that were created:
+
+```sh
+curl -X POST http://localhost:3000/api/v1/Customer \
+  -H "Content-Type: application/json" \
+  -d '[{"name":"John"},{"name":"Mike"}]'
+```
+
+- The request is not atomic. Every document is saved on its own: when one of them is invalid the response is an error, but the others may have been created. Set `bulkCreateErrors` to learn which ones, see below.
+- `preCreate`, `access` and `postCreate` run once per request, not once per document. `req.body` and `req.erm.result` are arrays then, a middleware that reads them has to handle both.
+
+With the option `bulkCreateErrors: true` the response tells what became of each document, in the order of the request:
+
+```js
+restify.serve(router, Customer, { bulkCreateErrors: true });
+```
+
+```json
+[
+  { "status": 201, "document": { "_id": "<id>", "name": "John" } },
+  { "status": 400, "error": { "name": "ValidationError", "message": "..." } }
+]
+```
+
+- The status of the response is `201` when all documents were created and `207` when at least one was not, also when none was.
+- A single document is answered as without the option.
+- `req.erm.result` holds the created documents in `postCreate`, and `req.erm.createErrors` the `index` and `error` of the others. `postCreate` is not called when no document was created. When it changes the number of documents in `req.erm.result`, that is sent as it is.
+- `onError` is not called for the error of a document. An error of the request as a whole, such as a `populate` that can not be resolved, is still answered by `onError`, after the documents were created.
+- An error thrown by a `post("save")` hook is reported for its document, although that one was saved.
+
+`DELETE /Model` deletes all documents that match the `query`. The value has to be URL encoded, as `--data-urlencode` does:
+
+```sh
+curl -G -X DELETE http://localhost:3000/api/v1/Customer \
+  --data-urlencode 'query={"_id":{"$in":["<id>","<id>"]}}'
+```
+
+Without a `query`, every document the `contextFilter` lets through is deleted.
+
+There is no route that updates several documents, use `PATCH /Model/:id` for each of them.
+
 ## Contributing
 
 Found a bug or have a suggestion to make? Have a look at [issues or open a new one](https://github.com/florianholzapfel/express-restify-mongoose/issues).

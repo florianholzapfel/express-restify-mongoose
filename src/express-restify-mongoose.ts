@@ -13,7 +13,7 @@ import { getPrepareQueryHandler } from "./middleware/prepareQuery.js";
 import { operations } from "./operations.js";
 import { Filter } from "./resource_filter.js";
 import { getSchemaAccess } from "./schemaAccess.js";
-import { Access, Method, Options } from "./types";
+import { Access, CreateError, Method, Options } from "./types";
 import { getUpdateOperators } from "./updateOperators.js";
 
 const allMethods: readonly Method[] = [
@@ -45,6 +45,7 @@ const defaultOptions: Omit<Options, "contextFilter" | "outputFn" | "onError"> =
     findOneAndUpdate: true,
     findOneAndRemove: true,
     upsert: false,
+    bulkCreateErrors: false,
     preMiddleware: [],
     preCreate: [],
     preRead: [],
@@ -343,6 +344,7 @@ export function serve(
 
 export type {
   Access,
+  CreateError,
   Method,
   Options,
   OutputFn,
@@ -359,6 +361,11 @@ declare global {
     interface Request {
       access: Access;
       erm: {
+        /**
+         * The documents that were not created, set by `POST /Model` with an
+         * array when `bulkCreateErrors` is on. `result` holds the others.
+         */
+        createErrors?: CreateError[];
         document?: mongoose.Document;
         model?: mongoose.Model<unknown>;
         query?: QueryOptions;
