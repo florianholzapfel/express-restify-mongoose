@@ -179,4 +179,35 @@ describe("serve", () => {
       assert.deepEqual(options.protected, []);
     });
   });
+
+  describe("optimisticConcurrency", () => {
+    const WithOptimistic = mongoose.model(
+      "ServeUnitWithOptimistic",
+      new Schema(
+        { name: String },
+        { optimisticConcurrency: true, versionKey: "version" }
+      )
+    );
+
+    it("throws unless findOneAndUpdate is false", () => {
+      assert.throws(
+        () =>
+          serve(fakeApp(), WithOptimistic, {
+            optimisticConcurrency: true,
+            outputFn: noop,
+          }),
+        /optimisticConcurrency option needs findOneAndUpdate: false/
+      );
+    });
+
+    it("accepts findOneAndUpdate: false", () => {
+      assert.doesNotThrow(() =>
+        serve(fakeApp(), WithOptimistic, {
+          findOneAndUpdate: false,
+          optimisticConcurrency: true,
+          outputFn: noop,
+        })
+      );
+    });
+  });
 });

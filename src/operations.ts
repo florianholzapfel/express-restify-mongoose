@@ -31,6 +31,7 @@ export function operations(
     | "limit"
     | "maxTimeMS"
     | "onError"
+    | "optimisticConcurrency"
     | "readPreference"
     | "runValidators"
     | "totalCountHeader"
@@ -419,6 +420,13 @@ export function operations(
 
     const schema = contextModel.schema;
     const versionKey = schema.options.versionKey;
+    const requestVersion =
+      options.optimisticConcurrency &&
+      schema.options.optimisticConcurrency &&
+      versionKey &&
+      isPlainObject(req.body)
+        ? req.body[versionKey]
+        : undefined;
 
     // The type of a path that holds one reference, or the type of the
     // elements of an array of references. Mongoose 6 names it ObjectID,
@@ -566,6 +574,14 @@ export function operations(
     } else {
       for (const [key, value] of Object.entries(cleanBody)) {
         req.erm.document?.set(key, value);
+      }
+
+      if (
+        options.optimisticConcurrency &&
+        versionKey &&
+        requestVersion !== undefined
+      ) {
+        req.erm.document?.set(versionKey, requestVersion);
       }
 
       req.erm.document

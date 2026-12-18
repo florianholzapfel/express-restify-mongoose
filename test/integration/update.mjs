@@ -1168,5 +1168,114 @@ export default function (createFn, setup, dismantle) {
         );
       });
     });
+
+    describe("optimisticConcurrency", () => {
+      const VersionedCustomer =
+        mongoose.models.VersionedCustomer ||
+        mongoose.model(
+          "VersionedCustomer",
+          new mongoose.Schema(
+            { name: String },
+            { optimisticConcurrency: true, versionKey: "version" }
+          )
+        );
+      let app = createFn();
+      let server;
+      let customer;
+
+      before((done) => {
+        setup((err) => {
+          if (err) {
+            return done(err);
+          }
+
+          serve(app, VersionedCustomer, {
+            findOneAndUpdate: false,
+            optimisticConcurrency: true,
+            restify: app.isRestify,
+          });
+
+          server = app.listen(testPort, done);
+        });
+      });
+
+      beforeEach((done) => {
+        VersionedCustomer.deleteMany({})
+          .then(() => VersionedCustomer.create({ name: "Bob" }))
+          .then((created) => {
+            customer = created;
+            done();
+          })
+          .catch(done);
+      });
+
+      after((done) => {
+        dismantle(app, server, done);
+      });
+
+      updateMethods.forEach((method) => {
+        it(`${method} /VersionedCustomer/:id 400 - stale version`, (done) => {
+          VersionedCustomer.findByIdAndUpdate(customer._id, {
+            $set: { name: "Current" },
+            $inc: { version: 1 },
+          })
+            .then(() => {
+              request(
+                {
+                  method,
+                  url: `${testUrl}/api/v1/VersionedCustomer/${customer._id}`,
+                  json: { name: "Stale", version: customer.get("version") },
+                },
+                (err, res, body) => {
+                  assert.ok(!err);
+                  assert.equal(res.statusCode, 400);
+                  assert.equal(body.name, "VersionError");
+                  VersionedCustomer.findById(customer._id)
+                    .then((document) => {
+                      assert.equal(document.name, "Current");
+                      assert.equal(document.get("version"), 1);
+                      done();
+                    })
+                    .catch(done);
+                }
+              );
+            })
+            .catch(done);
+        });
+
+        it(`${method} /VersionedCustomer/:id 200 - current version`, (done) => {
+          request(
+            {
+              method,
+              url: `${testUrl}/api/v1/VersionedCustomer/${customer._id}`,
+              json: { name: "Updated", version: customer.get("version") },
+            },
+            (err, res, body) => {
+              assert.ok(!err);
+              assert.equal(res.statusCode, 200);
+              assert.equal(body.name, "Updated");
+              assert.equal(body.version, customer.get("version") + 1);
+              done();
+            }
+          );
+        });
+      });
+
+      it("PATCH /VersionedCustomer/:id 200 - no version sent", (done) => {
+        request.patch(
+          {
+            url: `${testUrl}/api/v1/VersionedCustomer/${customer._id}`,
+            json: { name: "Updated" },
+          },
+          (err, res, body) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 200);
+            assert.equal(body.name, "Updated");
+            assert.equal(body.version, customer.get("version") + 1);
+            done();
+          }
+        );
+      });
+    });
   });
 }

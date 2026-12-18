@@ -97,6 +97,13 @@ export type Options = {
   maxTimeMS?: number;
   findOneAndRemove: boolean;
   findOneAndUpdate: boolean;
+  /**
+   * `true` copies the version sent by a request onto the loaded document
+   * before `save()`, so a stale version raises a Mongoose `VersionError` when
+   * the schema enables `optimisticConcurrency`. Requires
+   * `findOneAndUpdate: false`.
+   */
+  optimisticConcurrency: boolean;
   upsert: boolean;
   /**
    * `true` answers `POST /Model` with an array with the result of every

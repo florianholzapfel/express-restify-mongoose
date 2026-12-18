@@ -44,6 +44,7 @@ const defaultOptions: Omit<Options, "contextFilter" | "outputFn" | "onError"> =
     lean: true,
     findOneAndUpdate: true,
     findOneAndRemove: true,
+    optimisticConcurrency: false,
     upsert: false,
     bulkCreateErrors: false,
     preMiddleware: [],
@@ -112,6 +113,12 @@ export function serve(
     // the operators to
     throw new TypeError(
       "express-restify-mongoose: the updateOperators option needs findOneAndUpdate"
+    );
+  }
+
+  if (serveOptions.optimisticConcurrency && serveOptions.findOneAndUpdate) {
+    throw new TypeError(
+      "express-restify-mongoose: the optimisticConcurrency option needs findOneAndUpdate: false"
     );
   }
 
