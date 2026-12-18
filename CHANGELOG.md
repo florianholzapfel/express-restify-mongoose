@@ -1,5 +1,15 @@
 # Changelog
 
+### Unreleased
+
+- **security:** a request can no longer remove a private or protected field it may not write by writing over the object or the array the field is in. Only the field itself was left out of a body: with `billing.card` and `logins.ip` private, `PATCH /Model/:id` with `{ "billing": null }` or `{ "logins": [] }` was written as it is, and the stored fields were gone. `$unset` of such a parent was refused already. — CWE-915.
+  - on `PATCH`, `PUT` and `POST /Model/:id`, also inside `$set` with `updateOperators`, a key that writes `null`, a value or an array over a parent of an excluded field is left out, silently as the excluded fields are. The rest of the body is written.
+  - a nested object is written as before: key by key with `updateDeep`, and as a whole with `updateDeep: false`, where the stored private field is lost. This is the trade-off of that option.
+  - `POST /Model` is not changed, nothing is stored yet that could be removed.
+  - **behaviour change:** a request that may not write a field in the elements of an array can no longer replace that array, also when it sends back the document it has read. A field of an element can be written by its position, `{ "logins.0.device": "…" }`, and elements are added and removed with `$push`, `$addToSet` and `$pull`, see the `updateOperators` option. A request with `private` access is not restricted.
+- the README lists the options to set before an application goes to production: `preMiddleware`, `limit`, `maxTimeMS`, `allowRegex` and `methods`. Without them every route is open, `GET /Model` returns the whole collection, a query is not stopped and `DELETE /Model` is served. The defaults are not changed.
+- **ci:** the test workflow references its actions by commit, as the publish workflow does, and its token can only read the repository. The publish job installs an exact version of npm, without install scripts.
+
 ### 9.2.0
 
 - mongoose 9 is supported, next to mongoose 8: the range of the peer dependency is now `^8.22.1 || ^9.12.0`. Every mongoose 8 release depends on version 6 of the `mongodb` driver, for which there is no fix of [GHSA-qmhq-mh7j-xr7c](https://github.com/advisories/GHSA-qmhq-mh7j-xr7c). 9.12.0 is the first release of mongoose with a driver that has it, 9.13.0 the first with one that also has the fix of [GHSA-c5cf-gf4q-92vj](https://github.com/advisories/GHSA-c5cf-gf4q-92vj). Nothing changes for an application that stays with mongoose 8.

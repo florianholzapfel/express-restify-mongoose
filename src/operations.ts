@@ -474,6 +474,7 @@ export function operations(
         ...getScope(req),
         // @ts-expect-error this is fine 🐶🔥
         populate: req.erm.query?.populate,
+        isUpdate: true,
       }) as Record<string, unknown>;
 
       delete filtered._id;

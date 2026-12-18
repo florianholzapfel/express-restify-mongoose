@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+# Nothing here writes to the repository
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -41,12 +45,12 @@ jobs:
             express-version: "5"
             mongoose-version: "9"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           cache: "yarn"
           node-version: ${{ matrix.node-version }}
-      - uses: supercharge/mongodb-github-action@1.6.0
+      - uses: supercharge/mongodb-github-action@a16e87bbc3edc38021742a5f958831c905fe9f67 # 1.6.0
         with:
           mongodb-version: ${{ matrix.mongodb-version }}
       - run: yarn --frozen-lockfile
