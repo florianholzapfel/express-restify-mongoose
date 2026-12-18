@@ -132,6 +132,91 @@ export default function (createFn, setup, dismantle) {
       );
     });
 
+    // A query of the request narrows what the filter lets through, it does
+    // not replace the conditions of the filter: Bob and Mike stay hidden
+    [
+      ["a value", { name: "Bob" }],
+      ["an operator", { name: { $in: ["Bob", "Mike"] }, age: { $gt: 0 } }],
+      ["$or", { $or: [{ name: "Bob" }, { name: "Mike" }] }],
+    ].forEach(([description, query]) => {
+      const qs = { query: JSON.stringify(query) };
+
+      it(`GET /Customer 200 - query with ${description} on a filtered field`, (done) => {
+        request.get(
+          { url: `${testUrl}/api/v1/Customer`, qs, json: true },
+          (err, res, body) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 200);
+            assert.deepEqual(body, []);
+            done();
+          }
+        );
+      });
+
+      it(`GET /Customer/count 200 - query with ${description} on a filtered field`, (done) => {
+        request.get(
+          { url: `${testUrl}/api/v1/Customer/count`, qs, json: true },
+          (err, res, body) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 200);
+            assert.equal(body.count, 0);
+            done();
+          }
+        );
+      });
+
+      it(`DELETE /Customer 204 - query with ${description} on a filtered field deletes nothing`, (done) => {
+        request.del(
+          { url: `${testUrl}/api/v1/Customer`, qs, json: true },
+          (err, res) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 204);
+
+            db.models.Customer.countDocuments()
+              .then((count) => {
+                assert.equal(count, 3);
+                done();
+              })
+              .catch(done);
+          }
+        );
+      });
+    });
+
+    ["", "/shallow"].forEach((suffix) => {
+      it(`GET /Customer/:id${suffix} 404 - query on a filtered field`, (done) => {
+        request.get(
+          {
+            url: `${testUrl}/api/v1/Customer/${customers[0]._id}${suffix}`,
+            qs: { query: JSON.stringify({ name: "Bob" }) },
+            json: true,
+          },
+          (err, res) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 404);
+            done();
+          }
+        );
+      });
+    });
+
+    it("GET /Customer 200 - query on a filtered field still narrows", (done) => {
+      request.get(
+        {
+          url: `${testUrl}/api/v1/Customer`,
+          qs: { query: JSON.stringify({ name: "John" }) },
+          json: true,
+        },
+        (err, res, body) => {
+          assert.ok(!err);
+          assert.equal(res.statusCode, 200);
+          assert.equal(body.length, 1);
+          assert.equal(body[0].name, "John");
+          done();
+        }
+      );
+    });
+
     updateMethods.forEach((method) => {
       it(`${method} /Customer/:id 200`, (done) => {
         request(

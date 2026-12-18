@@ -1,10 +1,12 @@
 import assert from "assert";
 import sinon from "sinon";
+import mongoose from "mongoose";
 import { getBuildQuery } from "../../dist/buildQuery.js";
 
 describe("buildQuery", () => {
   let query = {
     where: sinon.spy(),
+    and: sinon.spy(),
     skip: sinon.spy(),
     limit: sinon.spy(),
     sort: sinon.spy(),
@@ -40,24 +42,25 @@ describe("buildQuery", () => {
     });
 
     it("calls maxTimeMS with query options", () => {
-      return getBuildQuery({ maxTimeMS: 500 })(query, { query: "foo" }).then(
-        () => {
-          sinon.assert.calledOnce(query.maxTimeMS);
-          sinon.assert.calledWithExactly(query.maxTimeMS, 500);
-        }
-      );
+      return getBuildQuery({ maxTimeMS: 500 })(query, {
+        query: { foo: "bar" },
+      }).then(() => {
+        sinon.assert.calledOnce(query.maxTimeMS);
+        sinon.assert.calledWithExactly(query.maxTimeMS, 500);
+      });
     });
   });
 
   describe("query", () => {
-    it("calls where and returns a query object", () => {
+    it("calls and, not where, and returns a query object", () => {
       let queryOptions = {
-        query: "foo",
+        query: { foo: "bar" },
       };
 
       return getBuildQuery({})(query, queryOptions).then((result) => {
-        sinon.assert.calledOnce(query.where);
-        sinon.assert.calledWithExactly(query.where, queryOptions.query);
+        sinon.assert.calledOnce(query.and);
+        sinon.assert.calledWithExactly(query.and, [queryOptions.query]);
+        sinon.assert.notCalled(query.where);
         sinon.assert.notCalled(query.skip);
         sinon.assert.notCalled(query.limit);
         sinon.assert.notCalled(query.sort);
@@ -65,6 +68,80 @@ describe("buildQuery", () => {
         sinon.assert.notCalled(query.populate);
         sinon.assert.notCalled(query.distinct);
         assert.equal(result, query);
+      });
+    });
+
+    it("does not add an empty query", () => {
+      return getBuildQuery({})(query, { query: {} }).then(() => {
+        sinon.assert.notCalled(query.and);
+        sinon.assert.notCalled(query.where);
+      });
+    });
+
+    // The conditions a query has before the request adds its own are those
+    // of a contextFilter. No database is needed to look at the filter.
+    describe("next to the conditions of a contextFilter", () => {
+      const Note =
+        mongoose.models.BuildQueryNote ||
+        mongoose.model(
+          "BuildQueryNote",
+          new mongoose.Schema({ owner: String, text: String })
+        );
+
+      const build = (filtered, clientQuery) => {
+        // A query runs when a promise resolves with it, as buildQuery does
+        filtered.then = undefined;
+
+        return getBuildQuery({})(filtered, { query: clientQuery }).then(
+          (result) => result.getFilter()
+        );
+      };
+
+      const operations = {
+        find: (context) => context.find(),
+        countDocuments: (context) => context.countDocuments(),
+        deleteMany: (context) => context.deleteMany(),
+        findOne: (context) => context.findOne().and([{ _id: "1" }]),
+      };
+
+      for (const [name, operation] of Object.entries(operations)) {
+        it(`${name} keeps a condition the request has a value for`, async () => {
+          const filter = await build(operation(Note.find({ owner: "alice" })), {
+            owner: "bob",
+          });
+
+          assert.equal(filter.owner, "alice");
+          assert.deepEqual(filter.$and.at(-1), { owner: "bob" });
+        });
+      }
+
+      it("keeps a condition the request has an operator for", async () => {
+        const filter = await build(Note.find({ owner: "alice" }).find(), {
+          owner: { $ne: null },
+        });
+
+        assert.equal(filter.owner, "alice");
+        assert.deepEqual(filter.$and, [{ owner: { $ne: null } }]);
+      });
+
+      it("keeps a condition with an operator", async () => {
+        const filter = await build(
+          Note.find({ owner: { $in: ["alice"] } }).find(),
+          { owner: { $in: ["bob"] } }
+        );
+
+        assert.deepEqual(filter.owner, { $in: ["alice"] });
+        assert.deepEqual(filter.$and, [{ owner: { $in: ["bob"] } }]);
+      });
+
+      it("does not add to the alternatives of an $or", async () => {
+        const filter = await build(
+          Note.find({ $or: [{ owner: "alice" }, { text: "public" }] }).find(),
+          { $or: [{ owner: "bob" }] }
+        );
+
+        assert.deepEqual(filter.$or, [{ owner: "alice" }, { text: "public" }]);
+        assert.deepEqual(filter.$and, [{ $or: [{ owner: "bob" }] }]);
       });
     });
   });

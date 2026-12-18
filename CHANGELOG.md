@@ -2,6 +2,9 @@
 
 ### Unreleased
 
+- **security:** the `query` of a request no longer replaces the conditions of the `contextFilter`. Both were merged into one object, in which a condition of the request on a field took the place of the condition of the filter on that field: with `contextFilter: (model, req, done) => done(model.find({ owner: req.user.id }))`, `GET /Model?query={"owner":"…"}` returned the documents of another owner, `GET /Model/count`, `GET /Model/:id` and `GET /Model/:id/shallow` did the same, and `DELETE /Model` deleted them. An `$or` in the request added alternatives to an `$or` of the filter. — CWE-863, CWE-639. [GHSA-jmjg-vc9g-jh8j]
+  - the conditions of the request are added with `$and`, next to those of the filter.
+  - **behaviour change:** a `query` on a field the filter has a condition for now has to hold together with that condition. A request that relied on replacing it gets no documents.
 - **security:** a request can no longer remove a private or protected field it may not write by writing over the object or the array the field is in. Only the field itself was left out of a body: with `billing.card` and `logins.ip` private, `PATCH /Model/:id` with `{ "billing": null }` or `{ "logins": [] }` was written as it is, and the stored fields were gone. `$unset` of such a parent was refused already. — CWE-915.
   - on `PATCH`, `PUT` and `POST /Model/:id`, also inside `$set` with `updateOperators`, a key that writes `null`, a value or an array over a parent of an excluded field is left out, silently as the excluded fields are. The rest of the body is written.
   - a nested object is written as before: key by key with `updateDeep`, and as a whole with `updateDeep: false`, where the stored private field is lost. This is the trade-off of that option.
