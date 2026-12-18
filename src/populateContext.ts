@@ -55,6 +55,81 @@ function getConditions(
 }
 
 /**
+ * Gets the conditions of every `contextFilter` a model is served with.
+ */
+async function getFilterConditions(
+  filter: Filter,
+  model: mongoose.Model<unknown>,
+  req: Request
+) {
+  // The served model of that name, its filters are written for it
+  const served = filter.getModel(model.modelName) ?? model;
+
+  const conditions = await Promise.all(
+    filter
+      .getContextFilters(model.modelName)
+      .map((contextFilter) => getConditions(contextFilter, served, req))
+  );
+
+  return conditions.filter((condition): condition is Record<string, unknown> =>
+    Boolean(condition)
+  );
+}
+
+/**
+ * Gets the conditions the documents populated from a model have to meet:
+ * those of its own filters and of the filters of its base model, and those
+ * of the filters of each of its discriminators for the documents of that
+ * discriminator. The other documents of the model are not held to these.
+ */
+export async function getModelConditions(
+  filter: Filter,
+  model: mongoose.Model<unknown>,
+  req: Request
+) {
+  const base = model.baseModelName
+    ? filter.getModel(model.baseModelName)
+    : undefined;
+
+  const conditions = (
+    await Promise.all(
+      [model, base].map((own) =>
+        own ? getFilterConditions(filter, own, req) : []
+      )
+    )
+  ).flat();
+
+  const discriminatorKey = model.schema.options.discriminatorKey;
+
+  if (!discriminatorKey) {
+    return conditions;
+  }
+
+  for (const [name, discriminator] of Object.entries(
+    model.discriminators ?? {}
+  )) {
+    const mapping = (
+      discriminator.schema as { discriminatorMapping?: { value?: unknown } }
+    ).discriminatorMapping;
+
+    for (const condition of await getFilterConditions(
+      filter,
+      discriminator,
+      req
+    )) {
+      conditions.push({
+        $or: [
+          { [discriminatorKey]: { $ne: mapping?.value ?? name } },
+          condition,
+        ],
+      });
+    }
+  }
+
+  return conditions;
+}
+
+/**
  * Restricts the documents a request populates to those the `contextFilter` of
  * their model lets the request read, at every level of a nested populate.
  *
@@ -71,8 +146,17 @@ function getConditions(
  * different ones. Mongoose takes one `match` for all of them, so the conditions
  * of all apply to each document: it may return too few, but not too many.
  *
- * A populated path whose model is not known (`refPath`, a `ref` function) is
- * not restricted, and neither is one to a model that is not served.
+ * The documents of a discriminator are documents of its base model, and are
+ * read on the routes of both. A reference to a discriminator is restricted by
+ * the filters of its base model as well. A reference to a base model is
+ * restricted by the filters of its discriminators, for the documents of each:
+ * see getModelConditions.
+ *
+ * A populated path whose model is not known (`refPath`, a `ref` function)
+ * gets no conditions here: which model a document is of depends on the
+ * document it is populated in. These are checked once they are populated, see
+ * getRestrictUnknownPopulated. A path to a model that is not served, on its
+ * own or through its base model or a discriminator, is not restricted.
  */
 export function getApplyPopulateContext(filter: Filter, modelName: string) {
   async function apply(
@@ -105,17 +189,11 @@ export function getApplyPopulateContext(filter: Filter, modelName: string) {
 
             const conditions = (
               await Promise.all(
-                Array.from(models).flatMap((model) =>
-                  model
-                    ? filter
-                        .getContextFilters(model.modelName)
-                        .map((contextFilter) =>
-                          getConditions(contextFilter, model, req)
-                        )
-                    : []
+                Array.from(models).map((model) =>
+                  model ? getModelConditions(filter, model, req) : []
                 )
               )
-            ).filter(Boolean);
+            ).flat();
 
             const result: PopulateItem = { ...item, path };
 

@@ -14,6 +14,8 @@ import hookTests from "./integration/hooks.mjs";
 import middlewareTests from "./integration/middleware.mjs";
 import optionsTests from "./integration/options.mjs";
 import populateFilterTests from "./integration/populateFilter.mjs";
+import populateDiscriminatorsTests from "./integration/populateDiscriminators.mjs";
+import populateDynamicTests from "./integration/populateDynamic.mjs";
 import populatePathsTests from "./integration/populatePaths.mjs";
 import readTests from "./integration/read.mjs";
 import textScoreTests from "./integration/textScore.mjs";
@@ -81,6 +83,8 @@ function runTests(createFn) {
     middlewareTests(createFn, setup, dismantle);
     optionsTests(createFn, setup, dismantle);
     populateFilterTests(createFn, setup, dismantle);
+    populateDiscriminatorsTests(createFn, setup, dismantle);
+    populateDynamicTests(createFn, setup, dismantle);
     populatePathsTests(createFn, setup, dismantle);
     virtualsTests(createFn, setup, dismantle);
     writeParentsTests(createFn, setup, dismantle);

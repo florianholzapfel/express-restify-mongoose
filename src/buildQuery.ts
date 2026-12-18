@@ -19,8 +19,12 @@ export function getBuildQuery(
         return resolve(query);
       }
 
-      if (queryOptions.query) {
-        query.where(queryOptions.query);
+      // Added with `and`, next to the conditions the query already has, those
+      // of a `contextFilter`. `where` merges an object into them: a key of
+      // the request would replace the condition of the filter on that key,
+      // and its `$or` would be added to the alternatives of the filter.
+      if (queryOptions.query && Object.keys(queryOptions.query).length > 0) {
+        query.and([queryOptions.query]);
       }
 
       // deleteMany takes neither an offset nor a limit
