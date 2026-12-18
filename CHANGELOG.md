@@ -1,5 +1,9 @@
 # Changelog
 
+### 9.2.1
+
+- **ci:** the test workflow references its actions by commit, as the publish workflow does, and its token can only read the repository. The publish job installs an exact version of npm, without install scripts.
+
 ### 9.2.0
 
 - mongoose 9 is supported, next to mongoose 8: the range of the peer dependency is now `^8.22.1 || ^9.12.0`. Every mongoose 8 release depends on version 6 of the `mongodb` driver, for which there is no fix of [GHSA-qmhq-mh7j-xr7c](https://github.com/advisories/GHSA-qmhq-mh7j-xr7c). 9.12.0 is the first release of mongoose with a driver that has it, 9.13.0 the first with one that also has the fix of [GHSA-c5cf-gf4q-92vj](https://github.com/advisories/GHSA-c5cf-gf4q-92vj). Nothing changes for an application that stays with mongoose 8.

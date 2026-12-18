@@ -45,7 +45,8 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org/
-      - run: npm install -g npm@11
+      # An exact version, without its install scripts: this job can publish
+      - run: npm install -g --ignore-scripts npm@11.21.3
       # No install scripts of dependencies in the job that can publish
       - run: yarn --frozen-lockfile --ignore-scripts
       - run: yarn build
