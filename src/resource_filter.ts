@@ -812,11 +812,23 @@ export class Filter {
    * with `items.0.cost` or `items.$[].cost`. Every key is judged by its full
    * path from the root of the body, see GHSA-5hhw-6f66-2w72, and by the path
    * it is an alias of, see isPathExcluded.
+   *
+   * With `isUpdate`, for a body that is written over a stored document, a key
+   * that replaces the parent of an excluded key is removed as well: `null`, a
+   * value or an array in the place of `billing` removes `billing.card` from
+   * the document, as an `$unset` of it would. An object is not removed, its
+   * keys are looked at one by one; the caller sees to it that they are
+   * written one by one, too.
    */
-  private filterWrittenKeys(value: unknown, options: Scope, prefix = ""): void {
+  private filterWrittenKeys(
+    value: unknown,
+    options: Scope,
+    prefix = "",
+    isUpdate = false
+  ): void {
     if (Array.isArray(value)) {
       for (const item of value) {
-        this.filterWrittenKeys(item, options, prefix);
+        this.filterWrittenKeys(item, options, prefix, isUpdate);
       }
 
       return;
@@ -831,10 +843,15 @@ export class Filter {
     for (const key of Object.keys(body)) {
       const path = `${prefix}${key}`;
 
-      if (this.isPathExcluded(path, { ...options, parents: false })) {
+      if (
+        this.isPathExcluded(path, { ...options, parents: false }) ||
+        (isUpdate &&
+          !isPlainObject(body[key]) &&
+          this.isPathExcluded(path, options))
+      ) {
         delete body[key];
       } else {
-        this.filterWrittenKeys(body[key], options, `${path}.`);
+        this.filterWrittenKeys(body[key], options, `${path}.`, isUpdate);
       }
     }
   }
@@ -857,12 +874,15 @@ export class Filter {
   }
 
   /**
-   * Removes excluded keys from the body of a create or update request.
+   * Removes excluded keys from the body of a create or update request. With
+   * `isUpdate` also the keys that replace a parent of one, see
+   * filterWrittenKeys.
    */
   filterBody(
     body: Record<string, unknown> | Record<string, unknown>[],
     options: Scope & {
       populate?: Exclude<QueryOptions["populate"], string>;
+      isUpdate?: boolean;
     }
   ) {
     const filtered = this.filterObject(body, options);
@@ -875,7 +895,7 @@ export class Filter {
     };
 
     if (this.getExcluded(scope).length > 0) {
-      this.filterWrittenKeys(filtered, scope);
+      this.filterWrittenKeys(filtered, scope, "", options.isUpdate === true);
     }
 
     return filtered;

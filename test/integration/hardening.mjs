@@ -1244,7 +1244,20 @@ export default function (createFn, setup, dismantle) {
           const { status } = await send("PATCH", `${name}/${_id}`, aliased);
 
           assert.equal(status, 200);
-          assertNotWritten(await Patient.findById(_id).lean());
+
+          const patient = await Patient.findById(_id).lean();
+
+          assert.equal(patient.ssn, undefined);
+          assert.equal(patient.record?.code, undefined);
+          assert.equal(patient.contact.phone, undefined);
+          assert.equal(patient.contact.city, "Linz");
+
+          // An array with private fields in its elements is not written over
+          // by a request that may not write them: it would remove them
+          assert.equal(patient.purchases[0].item, "Cast");
+          assert.equal(patient.purchases[0].number, number);
+          assert.equal(patient.visits[0].kind, "Checkup");
+          assert.equal(patient.visits[0].note, note);
         });
       });
 

@@ -21,6 +21,7 @@ import textSearchTests from "./integration/textSearch.mjs";
 import updateOperatorsTests from "./integration/updateOperators.mjs";
 import updateTests from "./integration/update.mjs";
 import virtualsTests from "./integration/virtuals.mjs";
+import writeParentsTests from "./integration/writeParents.mjs";
 
 import setupDb from "./integration/setup.mjs";
 
@@ -82,6 +83,7 @@ function runTests(createFn) {
     populateFilterTests(createFn, setup, dismantle);
     populatePathsTests(createFn, setup, dismantle);
     virtualsTests(createFn, setup, dismantle);
+    writeParentsTests(createFn, setup, dismantle);
   });
 }
 
