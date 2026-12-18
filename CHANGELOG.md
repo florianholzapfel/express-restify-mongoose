@@ -1,6 +1,6 @@
 # Changelog
 
-### 9.2.1
+### Unreleased
 
 - **security:** a request can no longer remove a private or protected field it may not write by writing over the object or the array the field is in. Only the field itself was left out of a body: with `billing.card` and `logins.ip` private, `PATCH /Model/:id` with `{ "billing": null }` or `{ "logins": [] }` was written as it is, and the stored fields were gone. `$unset` of such a parent was refused already. — CWE-915.
   - on `PATCH`, `PUT` and `POST /Model/:id`, also inside `$set` with `updateOperators`, a key that writes `null`, a value or an array over a parent of an excluded field is left out, silently as the excluded fields are. The rest of the body is written.
@@ -8,15 +8,6 @@
   - `POST /Model` is not changed, nothing is stored yet that could be removed.
   - **behaviour change:** a request that may not write a field in the elements of an array can no longer replace that array, also when it sends back the document it has read. A field of an element can be written by its position, `{ "logins.0.device": "…" }`, and elements are added and removed with `$push`, `$addToSet` and `$pull`, see the `updateOperators` option. A request with `private` access is not restricted.
 - the README lists the options to set before an application goes to production: `preMiddleware`, `limit`, `maxTimeMS`, `allowRegex` and `methods`. Without them every route is open, `GET /Model` returns the whole collection, a query is not stopped and `DELETE /Model` is served. The defaults are not changed.
-- **ci:** the test workflow references its actions by commit, as the publish workflow does, and its token can only read the repository. The publish job installs an exact version of npm, without install scripts.
-
-### 9.2.1
-
-- the README lists the options to set before an application goes to production: `preMiddleware`, `limit`, `maxTimeMS`, `allowRegex` and `methods`. Without them every route is open, `GET /Model` returns the whole collection, a query is not stopped and `DELETE /Model` is served. The defaults are not changed.
-- **ci:** the test workflow references its actions by commit, as the publish workflow does, and its token can only read the repository. The publish job installs an exact version of npm, without install scripts.
-
-### 9.2.1
-
 - **ci:** the test workflow references its actions by commit, as the publish workflow does, and its token can only read the repository. The publish job installs an exact version of npm, without install scripts.
 
 ### 9.2.0
