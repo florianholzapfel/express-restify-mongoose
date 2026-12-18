@@ -91,6 +91,42 @@ Without a `query`, every document the `contextFilter` lets through is deleted.
 
 There is no route that updates several documents, use `PATCH /Model/:id` for each of them.
 
+## Before going to production
+
+`serve(router, Model)` without options is meant to get started. It registers every route, for everyone, and puts no bound on what a request costs:
+
+- `GET /Model` returns all documents of the collection in one response.
+- a `query` runs for as long as MongoDB takes, also one with `$regex` or `$expr` that reads every document.
+- `DELETE /Model` without a `query` deletes all documents.
+
+The options that restrict this are all off by default. Set them for every model that is reachable by clients you do not trust:
+
+```js
+restify.serve(router, Customer, {
+  // Who the request is from, before anything is read or written
+  preMiddleware: authenticate,
+  // The most documents a response contains, whatever `limit` the request asks for
+  limit: 100,
+  // The time a query may take, in milliseconds, also those of a `populate`
+  maxTimeMS: 2000,
+  // No `$regex` and no other operator that matches a regular expression
+  allowRegex: false,
+  // Only the routes the application needs, here without `DELETE /Model`
+  methods: ["get", "getCount", "getOne", "post", "patch", "deleteOne"],
+});
+```
+
+| Option          | Default    | Without it                                                              |
+| --------------- | ---------- | ----------------------------------------------------------------------- |
+| `preMiddleware` | none       | every route is open to everyone                                         |
+| `limit`         | none       | a response has as many documents as the query matches                   |
+| `maxTimeMS`     | none       | a query is not stopped                                                  |
+| `allowRegex`    | `true`     | a request can match fields against a regular expression of its choosing |
+| `methods`       | all routes | `DELETE /Model` and the deprecated `POST /Model/:id` are served         |
+
+- Which documents a request may read, change and delete is decided by `contextFilter`, and which fields by `private`, `protected` and `access`. Without them every document is returned with all its fields.
+- The size of a request body is bounded by the body parser of the application, not by this library.
+
 ## Contributing
 
 Found a bug or have a suggestion to make? Have a look at [issues or open a new one](https://github.com/florianholzapfel/express-restify-mongoose/issues).

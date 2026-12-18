@@ -2,6 +2,11 @@
 
 ### 9.2.1
 
+- the README lists the options to set before an application goes to production: `preMiddleware`, `limit`, `maxTimeMS`, `allowRegex` and `methods`. Without them every route is open, `GET /Model` returns the whole collection, a query is not stopped and `DELETE /Model` is served. The defaults are not changed.
+- **ci:** the test workflow references its actions by commit, as the publish workflow does, and its token can only read the repository. The publish job installs an exact version of npm, without install scripts.
+
+### 9.2.1
+
 - **ci:** the test workflow references its actions by commit, as the publish workflow does, and its token can only read the repository. The publish job installs an exact version of npm, without install scripts.
 
 ### 9.2.0
