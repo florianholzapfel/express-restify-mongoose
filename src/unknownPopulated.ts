@@ -2,7 +2,11 @@ import { Request } from "express";
 import isPlainObject from "lodash.isplainobject";
 import mongoose from "mongoose";
 import { getModelConditions } from "./populateContext.js";
-import { getValues, normalizePopulate } from "./populatedValues.js";
+import {
+  getValues,
+  isUnknownModel,
+  normalizePopulate,
+} from "./populatedValues.js";
 import { Filter, ModelReference } from "./resource_filter.js";
 import { ANY_KEY, isPosition } from "./schemaTypes.js";
 import { Options } from "./types";
@@ -105,7 +109,10 @@ function prune(value: unknown, keys: string[], isHidden: IsHidden): void {
  *
  * A document of another model that has the `_id` of a hidden document is
  * removed as well: which of the two was populated is not known, and removing
- * too much is the safe side.
+ * too much is the safe side. So is a populated document without an `_id`,
+ * which can not be looked up: see GHSA-vwpv-9vwv-mg49. A request that
+ * excludes the `_id` of such a path gets it removed here, after the check,
+ * see getApplyPopulateContext.
  */
 export function getRestrictUnknownPopulated(
   filter: Filter,
@@ -178,6 +185,8 @@ export function getRestrictUnknownPopulated(
     return hidden;
   }
 
+  const isFiltered = () => filter.getFilteredModelNames().length > 0;
+
   async function restrict(
     items: unknown[],
     populate: unknown,
@@ -194,19 +203,17 @@ export function getRestrictUnknownPopulated(
         filter.getPopulated(parent, populated.path, populated.model)
       );
 
-      const getPopulatedValues = () =>
+      // The populated documents: a reference that is not populated is an id
+      const getDocuments = () =>
         items
           .flatMap((item) => getValues(item, populated.path))
           .flat(Infinity)
-          .filter((value) => getId(value) !== undefined);
+          .filter(isPlainObject);
 
-      // A reference without a model and without a path to look it up with
-      const isUnknown = references.some(
-        (reference) =>
-          !reference.model && !reference.modelName && !reference.within
-      );
+      const getPopulatedValues = () =>
+        getDocuments().filter((value) => getId(value) !== undefined);
 
-      if (isUnknown) {
+      if (isUnknownModel(references) && isFiltered()) {
         const ids = Array.from(
           new Set(getPopulatedValues().map((value) => getId(value) as string))
         );
@@ -214,13 +221,18 @@ export function getRestrictUnknownPopulated(
         const hidden =
           ids.length > 0 ? await getHidden(ids, req, cache) : new Set<string>();
 
-        if (hidden.size > 0) {
-          const isHidden: IsHidden = (value) => {
-            const id = getId(value);
+        // A document without an `_id` can not be looked up: it is hidden
+        const isHidden: IsHidden = (value) => {
+          if (!isPlainObject(value)) {
+            return false;
+          }
 
-            return id !== undefined && hidden.has(id);
-          };
+          const id = getId(value);
 
+          return id === undefined || hidden.has(id);
+        };
+
+        if (hidden.size > 0 || getDocuments().length > ids.length) {
           for (const item of items) {
             prune(item, populated.path.split("."), isHidden);
           }
@@ -236,6 +248,13 @@ export function getRestrictUnknownPopulated(
           cache
         );
       }
+
+      // Last: the documents below are found by the `_id` of these
+      if (populated.withoutId) {
+        for (const value of getPopulatedValues()) {
+          delete (value as { _id?: unknown })._id;
+        }
+      }
     }
   }
 
@@ -248,11 +267,7 @@ export function getRestrictUnknownPopulated(
   ) {
     const populate = req.erm.query?.populate;
 
-    if (
-      !Array.isArray(populate) ||
-      populate.length === 0 ||
-      filter.getFilteredModelNames().length === 0
-    ) {
+    if (!Array.isArray(populate) || populate.length === 0) {
       return;
     }
 

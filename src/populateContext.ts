@@ -1,6 +1,7 @@
 import { Request } from "express";
 import mongoose from "mongoose";
 import { callContextFilter } from "./callContextFilter.js";
+import { isUnknownModel, WITHOUT_ID } from "./populatedValues.js";
 import { Filter, ModelReference } from "./resource_filter.js";
 import { Options } from "./types";
 
@@ -8,6 +9,7 @@ type PopulateItem = {
   path: string;
   match?: Record<string, unknown> | undefined;
   populate?: unknown;
+  [WITHOUT_ID]?: boolean;
   [key: string]: unknown;
 };
 
@@ -155,8 +157,11 @@ export async function getModelConditions(
  * A populated path whose model is not known (`refPath`, a `ref` function)
  * gets no conditions here: which model a document is of depends on the
  * document it is populated in. These are checked once they are populated, see
- * getRestrictUnknownPopulated. A path to a model that is not served, on its
- * own or through its base model or a discriminator, is not restricted.
+ * getRestrictUnknownPopulated. That check looks the documents up by their
+ * `_id`, so a `select` that excludes it (`-_id`) is not passed on for such a
+ * path: the `_id` is read, and removed once the documents are checked. See
+ * GHSA-vwpv-9vwv-mg49. A path to a model that is not served, on its own or
+ * through its base model or a discriminator, is not restricted.
  */
 export function getApplyPopulateContext(filter: Filter, modelName: string) {
   async function apply(
@@ -201,6 +206,26 @@ export function getApplyPopulateContext(filter: Filter, modelName: string) {
               result.match = {
                 $and: [...(item.match ? [item.match] : []), ...conditions],
               };
+            }
+
+            if (
+              typeof item.select === "string" &&
+              isUnknownModel(populated) &&
+              filter.getFilteredModelNames().length > 0
+            ) {
+              const fields = item.select.split(/\s+/).filter(Boolean);
+
+              if (fields.includes("-_id")) {
+                const select = fields.filter((field) => field !== "-_id");
+
+                if (select.length > 0) {
+                  result.select = select.join(" ");
+                } else {
+                  delete result.select;
+                }
+
+                result[WITHOUT_ID] = true;
+              }
             }
 
             if (item.populate) {

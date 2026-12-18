@@ -209,6 +209,158 @@ export default function (createFn, setup, dismantle) {
         assert.ok(!text.includes(concealed));
       });
 
+      // The documents are looked up by their `_id`, which a request can
+      // exclude. See GHSA-vwpv-9vwv-mg49.
+      for (const select of ["-_id", "name -_id", "-_id -hidden"]) {
+        for (const path of ["target", "viaFunction"]) {
+          it(`GET /${route}?populate={path:${path},select:${select}} 200 - applies the filter without the _id`, async () => {
+            const { status, text, body } = await get(route, {
+              populate: JSON.stringify({ path, select }),
+              sort: "title",
+            });
+
+            assert.equal(status, 200);
+            assert.equal(body[0][path].name, "visible");
+            assert.equal(body[0][path]._id, undefined);
+            assert.equal(body[1][path], null);
+            assert.equal(body[2][path].name, "note");
+            assert.equal(body[2][path]._id, undefined);
+            assert.ok(!text.includes(concealed));
+          });
+        }
+      }
+
+      it(`GET /${route}?populate[path]=target&populate[select]=-_id 200 - applies the filter without the _id`, async () => {
+        const { status, text, body } = await get(route, {
+          "populate[path]": "target",
+          "populate[select]": "-_id",
+          sort: "title",
+        });
+
+        assert.equal(status, 200);
+        assert.deepEqual(body[0].target, {
+          name: "visible",
+          friend: String(hidden._id),
+          __v: 0,
+        });
+        assert.equal(body[1].target, null);
+        assert.ok(!text.includes(concealed));
+      });
+
+      it(`GET /${route}?populate={path:target,select:name} 200 - keeps the _id that is not excluded`, async () => {
+        const { status, body } = await get(route, {
+          populate: JSON.stringify({ path: "target", select: "name" }),
+          sort: "title",
+        });
+
+        assert.equal(status, 200);
+        assert.deepEqual(body[0].target, {
+          _id: String(visible._id),
+          name: "visible",
+        });
+      });
+
+      it(`GET /${route}?populate={path:targets,select:-_id} 200 - leaves hidden documents out of an array without the _id`, async () => {
+        const { status, text, body } = await get(route, {
+          populate: JSON.stringify({ path: "targets", select: "-_id" }),
+          sort: "title",
+        });
+
+        assert.equal(status, 200);
+        assert.deepEqual(
+          body[0].targets.map(({ name, _id }) => [name, _id]),
+          [["visible", undefined]]
+        );
+        assert.deepEqual(body[1].targets, []);
+        assert.ok(!text.includes(concealed));
+      });
+
+      it(`GET /${route}?populate={path:items.item,select:-_id} 200 - applies the filter below an array of subdocuments without the _id`, async () => {
+        const { status, text, body } = await get(route, {
+          populate: JSON.stringify({ path: "items.item", select: "-_id" }),
+          sort: "title",
+        });
+
+        assert.equal(status, 200);
+        assert.equal(body[0].items[0].item.name, "visible");
+        assert.equal(body[0].items[0].item._id, undefined);
+        assert.equal(body[0].items[1].item, null);
+        assert.equal(body[0].items[2].item.name, "note");
+        assert.ok(!text.includes(concealed));
+      });
+
+      for (const [title, target, friend] of [
+        ["below a dynamic reference", undefined, "-_id"],
+        ["at both levels", "-_id", "-_id"],
+        ["of the dynamic reference above", "-_id", undefined],
+      ]) {
+        it(`GET /${route} 200 - applies the filter to a nested populate without the _id ${title}`, async () => {
+          const { status, text, body } = await get(route, {
+            populate: JSON.stringify({
+              path: "target",
+              select: target,
+              populate: { path: "friend", select: friend },
+            }),
+            sort: "title",
+          });
+
+          assert.equal(status, 200);
+          assert.equal(body[0].target.name, "visible");
+          assert.equal(body[0].target.friend, null);
+          assert.equal(body[0].target._id === undefined, target === "-_id");
+          assert.equal(body[1].target, null);
+          assert.ok(!text.includes(concealed));
+        });
+      }
+
+      it(`GET /${route} 200 - populates a visible document below a dynamic reference without the _id`, async () => {
+        const other = await Account.create({ name: "other" });
+
+        await Account.updateOne({ _id: visible._id }, { friend: other._id });
+
+        const { status, body } = await get(route, {
+          populate: JSON.stringify({
+            path: "target",
+            select: "-_id",
+            populate: { path: "friend", select: "-_id" },
+          }),
+          sort: "title",
+        });
+
+        assert.equal(status, 200);
+        assert.deepEqual(body[0].target, {
+          name: "visible",
+          friend: { name: "other", __v: 0 },
+          __v: 0,
+        });
+      });
+
+      it(`PATCH /${route}/:id 200 - applies the filter to the response of a write without the _id`, async () => {
+        const { status, text, body } = await send(
+          "PATCH",
+          `${route}/${events[1]._id}`,
+          { populate: JSON.stringify({ path: "target", select: "-_id" }) },
+          { title: "changed" }
+        );
+
+        assert.equal(status, 200);
+        assert.equal(body.target, null);
+        assert.ok(!text.includes(concealed));
+      });
+
+      it(`POST /${route} 201 - applies the filter to the response of a create without the _id`, async () => {
+        const { status, text, body } = await send(
+          "POST",
+          route,
+          { populate: JSON.stringify({ path: "target", select: "-_id" }) },
+          { title: "d", targetModel: "DynAccount", target: hidden._id }
+        );
+
+        assert.equal(status, 201);
+        assert.equal(body.target, null);
+        assert.ok(!text.includes(concealed));
+      });
+
       it(`GET /${route}/:id?populate=target 200 - applies the filter to a single document`, async () => {
         const { status, text, body } = await get(`${route}/${events[1]._id}`, {
           populate: "target",
