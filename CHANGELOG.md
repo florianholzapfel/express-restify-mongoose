@@ -1,6 +1,6 @@
 # Changelog
 
-### Unreleased
+### 9.2.1
 
 - **security:** the `query` of a request no longer replaces the conditions of the `contextFilter`. Both were merged into one object, in which a condition of the request on a field took the place of the condition of the filter on that field: with `contextFilter: (model, req, done) => done(model.find({ owner: req.user.id }))`, `GET /Model?query={"owner":"…"}` returned the documents of another owner, `GET /Model/count`, `GET /Model/:id` and `GET /Model/:id/shallow` did the same, and `DELETE /Model` deleted them. An `$or` in the request added alternatives to an `$or` of the filter. — CWE-863, CWE-639. [GHSA-jmjg-vc9g-jh8j]
   - the conditions of the request are added with `$and`, next to those of the filter.
