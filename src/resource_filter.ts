@@ -11,6 +11,7 @@ import { Access, ExcludedMap, FilteredKeys, Options } from "./types";
 
 type ContextFilter = Options["contextFilter"];
 import isPlainObject from "lodash.isplainobject";
+import { getValues, normalizePopulate } from "./populatedValues.js";
 import { getSchemaAccess } from "./schemaAccess.js";
 import { ANY_KEY, isPosition } from "./schemaTypes.js";
 import { getTextIndexPaths } from "./textIndexes.js";
@@ -45,95 +46,6 @@ export type ModelReference = {
   model?: mongoose.Model<unknown> | undefined;
   within?: { model: mongoose.Model<unknown>; path: string } | undefined;
 };
-
-type PopulatedPath = {
-  path: string;
-  model?: string | undefined;
-  populate?: unknown;
-};
-
-/**
- * Lists the paths of a populate, which mongoose takes as `"a b"`, as
- * `{ path: "a b", populate }` or as an array of those.
- */
-function normalizePopulate(populate: unknown): PopulatedPath[] {
-  if (typeof populate === "string") {
-    return populate
-      .split(/\s+/)
-      .filter(Boolean)
-      .map((path) => ({ path }));
-  }
-
-  if (Array.isArray(populate)) {
-    return populate.flatMap(normalizePopulate);
-  }
-
-  if (typeof populate !== "object" || populate === null) {
-    return [];
-  }
-
-  const item = populate as Record<string, unknown>;
-
-  return normalizePopulate(item.path).map(({ path }) => ({
-    path,
-    model: typeof item.model === "string" ? item.model : undefined,
-    populate: item.populate,
-  }));
-}
-
-/**
- * Gets the values at a path, looking into the elements of arrays on the way:
- * `purchases.item` yields the item of every purchase. So does
- * `purchases.0.item`: the position is not looked at, it may as well be the key
- * of a map in the array.
- */
-function getValues(item: unknown, path: string): unknown[] {
-  const values = new Set<unknown>();
-
-  const collect = (value: unknown, keys: string[]) => {
-    if (value === undefined || value === null) {
-      return;
-    }
-
-    if (keys.length === 0) {
-      values.add(value);
-      return;
-    }
-
-    if (typeof value !== "object") {
-      return;
-    }
-
-    const [key, ...rest] = keys;
-
-    if (Array.isArray(value)) {
-      for (const element of value) {
-        collect(element, keys);
-
-        if (isPosition(key)) {
-          collect(element, rest);
-        }
-      }
-
-      return;
-    }
-
-    const entries =
-      value instanceof Map
-        ? Object.fromEntries(value)
-        : (value as Record<string, unknown>);
-
-    if (key === ANY_KEY) {
-      Object.values(entries).forEach((entry) => collect(entry, rest));
-    } else {
-      collect(entries[key], rest);
-    }
-  };
-
-  collect(item, path.split("."));
-
-  return Array.from(values);
-}
 
 /**
  * Replaces the documents inside of a value with plain objects. A lean document
@@ -253,6 +165,15 @@ export class Filter {
         (contextFilter): contextFilter is ContextFilter =>
           typeof contextFilter === "function"
       );
+  }
+
+  /**
+   * Lists the served models that have a `contextFilter` on a route.
+   */
+  getFilteredModelNames(): string[] {
+    return Array.from(this.registrations.keys()).filter(
+      (modelName) => this.getContextFilters(modelName).length > 0
+    );
   }
 
   /**

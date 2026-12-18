@@ -3,6 +3,7 @@ import { getErrorHandler } from "../errorHandler.js";
 import { Filter } from "../resource_filter.js";
 import { serializeErrorBody } from "../serializeErrorBody.js";
 import { CreateError, FilteredKeys, Options } from "../types";
+import { getRestrictUnknownPopulated } from "../unknownPopulated.js";
 
 function isDefined<T>(arg: T | undefined): arg is T {
   return typeof arg !== "undefined";
@@ -36,6 +37,7 @@ export function getPrepareOutputHandler(
   options: Pick<
     Options,
     | "idProperty"
+    | "maxTimeMS"
     | "onError"
     | "postCreate"
     | "postRead"
@@ -51,6 +53,10 @@ export function getPrepareOutputHandler(
   isCount = false
 ) {
   const errorHandler = getErrorHandler(options);
+
+  const restrictUnknownPopulated = filter
+    ? getRestrictUnknownPopulated(filter, modelName, options)
+    : undefined;
 
   const fn: RequestHandler = function prepareOutput(req, res, next) {
     // The answer of /count, it is no document of the model
@@ -110,33 +116,7 @@ export function getPrepareOutputHandler(
       }
     })().filter(isDefined);
 
-    const callback = () => {
-      const result = req.erm.result;
-
-      if (result) {
-        // Read before the filter, which removes it from the object
-        const count =
-          result === countResult && !Array.isArray(result)
-            ? result.count
-            : undefined;
-
-        req.erm.result = filter.filterObject(result, {
-          access: req.access,
-          modelName,
-          filteredKeys,
-          // Not the served model when modelFactory picks another one
-          model: req.erm.model,
-          // @ts-expect-error this is fine 🐶🔥
-          populate: req.erm.query?.populate,
-        });
-
-        // Put back: the model can have an excluded field named count. A result
-        // that a postRead puts in its place stays filtered.
-        if (typeof count === "number") {
-          req.erm.result = { ...req.erm.result, count };
-        }
-      }
-
+    const send = () => {
       // A postCreate that replaced the documents by something else decides
       // about the response
       if (
@@ -183,6 +163,48 @@ export function getPrepareOutputHandler(
       } else if (options.postProcess) {
         options.postProcess(req, res);
       }
+    };
+
+    const callback = () => {
+      const result = req.erm.result;
+
+      if (result) {
+        // Read before the filter, which removes it from the object
+        const count =
+          result === countResult && !Array.isArray(result)
+            ? result.count
+            : undefined;
+
+        req.erm.result = filter.filterObject(result, {
+          access: req.access,
+          modelName,
+          filteredKeys,
+          // Not the served model when modelFactory picks another one
+          model: req.erm.model,
+          // @ts-expect-error this is fine 🐶🔥
+          populate: req.erm.query?.populate,
+        });
+
+        // Put back: the model can have an excluded field named count. A result
+        // that a postRead puts in its place stays filtered.
+        if (typeof count === "number") {
+          req.erm.result = { ...req.erm.result, count };
+        }
+      }
+
+      // Only a response with populated documents is looked at once more,
+      // which takes queries: see getRestrictUnknownPopulated
+      if (
+        !restrictUnknownPopulated ||
+        !req.erm.result ||
+        !req.erm.query?.populate
+      ) {
+        return send();
+      }
+
+      restrictUnknownPopulated(req, req.erm.result)
+        .then(send)
+        .catch((err) => errorHandler(err, req, res, next));
     };
 
     if (!postMiddleware || postMiddleware.length === 0) {
