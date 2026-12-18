@@ -1,5 +1,11 @@
 # Changelog
 
+### 9.2.2
+
+- **security:** the `contextFilter` of a model now applies to documents populated through a reference whose model depends on the document (`refPath`, a `ref` function) also when the request excludes their `_id`. The check added in 9.2.1 looks these documents up by their `_id`, and a `select` of the populate can leave it out: with `target: { type: ObjectId, refPath: "targetModel" }` and `Account` served with a `contextFilter`, `GET /Event?populate={"path":"target","select":"-_id"}` returned accounts that `GET /Account` does not return, and so did a populate below such a path. — CWE-863, CWE-200. [GHSA-vwpv-9vwv-mg49]
+  - the `_id` of such a path is read whatever the `select` of the request, and removed from the response after the check when the request excluded it.
+  - **behaviour change:** where a model is served with a `contextFilter`, a document populated through a `refPath` or a `ref` function that has no `_id` is removed from the response, as a hidden one is: it can not be looked up. This is so for a model whose schema does not select its `_id`, and for a nested populate below such a path that names an embedded object without an `_id` in place of a reference.
+
 ### 9.2.1
 
 - **security:** the `query` of a request no longer replaces the conditions of the `contextFilter`. Both were merged into one object, in which a condition of the request on a field took the place of the condition of the filter on that field: with `contextFilter: (model, req, done) => done(model.find({ owner: req.user.id }))`, `GET /Model?query={"owner":"…"}` returned the documents of another owner, `GET /Model/count`, `GET /Model/:id` and `GET /Model/:id/shallow` did the same, and `DELETE /Model` deleted them. An `$or` in the request added alternatives to an `$or` of the filter. — CWE-863, CWE-639. [GHSA-jmjg-vc9g-jh8j]

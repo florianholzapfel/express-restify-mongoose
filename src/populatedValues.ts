@@ -1,10 +1,30 @@
+import { ModelReference } from "./resource_filter.js";
 import { ANY_KEY, isPosition } from "./schemaTypes.js";
+
+/**
+ * Marks a populated path the request excluded `_id` from, where it is read
+ * all the same: see getApplyPopulateContext. It is removed from the documents
+ * before they are sent.
+ */
+export const WITHOUT_ID = Symbol("withoutId");
 
 type PopulatedPath = {
   path: string;
   model?: string | undefined;
   populate?: unknown;
+  withoutId: boolean;
 };
+
+/**
+ * Tells whether the documents populated at a path can be of a model that is
+ * not known: a reference without a model and without a path to look it up
+ * with.
+ */
+export function isUnknownModel(references: ModelReference[]) {
+  return references.some(
+    (reference) => !reference.model && !reference.modelName && !reference.within
+  );
+}
 
 /**
  * Lists the paths of a populate, which mongoose takes as `"a b"`, as
@@ -15,7 +35,7 @@ export function normalizePopulate(populate: unknown): PopulatedPath[] {
     return populate
       .split(/\s+/)
       .filter(Boolean)
-      .map((path) => ({ path }));
+      .map((path) => ({ path, withoutId: false }));
   }
 
   if (Array.isArray(populate)) {
@@ -26,12 +46,13 @@ export function normalizePopulate(populate: unknown): PopulatedPath[] {
     return [];
   }
 
-  const item = populate as Record<string, unknown>;
+  const item = populate as Record<string | symbol, unknown>;
 
   return normalizePopulate(item.path).map(({ path }) => ({
     path,
     model: typeof item.model === "string" ? item.model : undefined,
     populate: item.populate,
+    withoutId: item[WITHOUT_ID] === true,
   }));
 }
 
