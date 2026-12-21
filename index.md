@@ -601,7 +601,7 @@ Whether to use `.findOneAndUpdate()` or `.findById()` and then `.save()`, allowi
 Whether to use `.findOneAndDelete()` or to load the document and then call `.deleteOne()` on it, allowing document middleware to be called. For more information regarding mongoose middleware, [read the docs](http://mongoosejs.com/docs/middleware.html).
 
 #### optimisticConcurrency
-<span class="label label-primary" title="type">boolean</span><span class="label label-success" title="default">false</span>
+<span class="label label-primary" title="type">boolean</span><span class="label label-success" title="default">false</span><span class="label label-info" title="version">9.3.0</span>
 
 Whether `PATCH`, `PUT` and `POST /Model/:id` compare the version a request sends with the version of the document, for a model whose schema sets [optimisticConcurrency](https://mongoosejs.com/docs/guide.html#optimisticConcurrency). A request with a stale version is answered with `400` and a `VersionError`, and writes nothing.
 
