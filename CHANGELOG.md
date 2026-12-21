@@ -1,6 +1,6 @@
 # Changelog
 
-### Unreleased
+### 9.3.0
 
 - new option `optimisticConcurrency`. `PATCH`, `PUT` and `POST /Model/:id` compare the version a request sends with the version of the document, for a model whose schema sets `optimisticConcurrency`: a request with a stale version is answered with `400` and a `VersionError`, and writes nothing. Before, the version of the request was dropped and mongoose checked the version it had loaded a moment before, so a client that wrote back a stale document overwrote the newer one. [#472](https://github.com/florianholzapfel/express-restify-mongoose/issues/472)
   - the option needs `findOneAndUpdate: false`, `serve` throws without it.
