@@ -98,10 +98,12 @@ export type Options = {
   findOneAndRemove: boolean;
   findOneAndUpdate: boolean;
   /**
-   * `true` copies the version sent by a request onto the loaded document
-   * before `save()`, so a stale version raises a Mongoose `VersionError` when
-   * the schema enables `optimisticConcurrency`. Requires
-   * `findOneAndUpdate: false`.
+   * `true` compares the version a request sends with the version of the
+   * loaded document before `save()`, when the schema enables
+   * `optimisticConcurrency`: a stale version is answered with a Mongoose
+   * `VersionError`. The version is never written. A request that sends no
+   * version is not checked, so this does not force clients to send one.
+   * Requires `findOneAndUpdate: false`.
    */
   optimisticConcurrency: boolean;
   upsert: boolean;

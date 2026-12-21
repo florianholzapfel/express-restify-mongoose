@@ -1276,6 +1276,237 @@ export default function (createFn, setup, dismantle) {
           }
         );
       });
+
+      it("PATCH /VersionedCustomer/:id 200 - null is no version", (done) => {
+        request.patch(
+          {
+            url: `${testUrl}/api/v1/VersionedCustomer/${customer._id}`,
+            json: { name: "Updated", version: null },
+          },
+          (err, res, body) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 200);
+            assert.equal(body.name, "Updated");
+            assert.equal(body.version, customer.get("version") + 1);
+            done();
+          }
+        );
+      });
+
+      it("PATCH /VersionedCustomer/:id 400 - version ahead of the document", (done) => {
+        request.patch(
+          {
+            url: `${testUrl}/api/v1/VersionedCustomer/${customer._id}`,
+            json: { name: "Ahead", version: 999 },
+          },
+          (err, res, body) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 400);
+            assert.equal(body.name, "VersionError");
+            VersionedCustomer.findById(customer._id)
+              .then((document) => {
+                assert.equal(document.name, "Bob");
+                assert.equal(document.get("version"), 0);
+                done();
+              })
+              .catch(done);
+          }
+        );
+      });
+
+      it("PATCH /VersionedCustomer/:id 400 - version that is no number", (done) => {
+        request.patch(
+          {
+            url: `${testUrl}/api/v1/VersionedCustomer/${customer._id}`,
+            json: { name: "Cast", version: { $gt: 0 } },
+          },
+          (err, res, body) => {
+            assert.ok(!err);
+            assert.equal(res.statusCode, 400);
+            assert.equal(body.name, "CastError");
+            VersionedCustomer.findById(customer._id)
+              .then((document) => {
+                assert.equal(document.name, "Bob");
+                assert.equal(document.get("version"), 0);
+                done();
+              })
+              .catch(done);
+          }
+        );
+      });
+    });
+
+    // The version of a request is compared, it is never written: mongoose
+    // writes a version that was set on a document where it checks none
+    describe("optimisticConcurrency - version is not written", () => {
+      function model(name, definition, schemaOptions) {
+        return (
+          mongoose.models[name] ||
+          mongoose.model(
+            name,
+            new mongoose.Schema(definition, {
+              versionKey: "version",
+              ...schemaOptions,
+            })
+          )
+        );
+      }
+
+      // Checked for the updates that modify status
+      const ListedCustomer = model(
+        "VersionedListedCustomer",
+        { name: String, status: String },
+        { optimisticConcurrency: ["status"] }
+      );
+      const HiddenCustomer = model(
+        "VersionedHiddenCustomer",
+        { name: String, version: { type: Number, select: false } },
+        { optimisticConcurrency: true }
+      );
+      const PlainCustomer = model(
+        "VersionedPlainCustomer",
+        { name: String },
+        {}
+      );
+      const models = [ListedCustomer, HiddenCustomer, PlainCustomer];
+      let app = createFn();
+      let server;
+
+      before((done) => {
+        setup((err) => {
+          if (err) {
+            return done(err);
+          }
+
+          models.forEach((Model) => {
+            serve(app, Model, {
+              findOneAndUpdate: false,
+              optimisticConcurrency: true,
+              restify: app.isRestify,
+            });
+          });
+
+          server = app.listen(testPort, done);
+        });
+      });
+
+      beforeEach((done) => {
+        Promise.all(models.map((Model) => Model.deleteMany({})))
+          .then(() => done())
+          .catch(done);
+      });
+
+      after((done) => {
+        dismantle(app, server, done);
+      });
+
+      // Creates a document with the version 3, sends the body and hands the
+      // response and the stored document to check
+      function patch(Model, json, check, done) {
+        Model.create({ name: "Bob", status: "new" })
+          .then((created) =>
+            Model.findByIdAndUpdate(created._id, { $set: { version: 3 } })
+          )
+          .then((created) => {
+            request.patch(
+              {
+                url: `${testUrl}/api/v1/${Model.modelName}/${created._id}`,
+                json,
+              },
+              (err, res, body) => {
+                assert.ok(!err);
+                Model.findById(created._id)
+                  .select("+version")
+                  .then((stored) => {
+                    check(res, body, stored);
+                    done();
+                  })
+                  .catch(done);
+              }
+            );
+          })
+          .catch(done);
+      }
+
+      [2, 999].forEach((version) => {
+        it(`PATCH 200 - schema lists paths, another path, version ${version} is not written`, (done) => {
+          patch(
+            ListedCustomer,
+            { name: "Updated", version },
+            (res, body, stored) => {
+              assert.equal(res.statusCode, 200);
+              assert.equal(stored.name, "Updated");
+              assert.equal(stored.get("version"), 3);
+            },
+            done
+          );
+        });
+      });
+
+      it("PATCH 200 - schema lists paths, only a version is not written", (done) => {
+        patch(
+          ListedCustomer,
+          { version: 999 },
+          (res, body, stored) => {
+            assert.equal(res.statusCode, 200);
+            assert.equal(stored.get("version"), 3);
+          },
+          done
+        );
+      });
+
+      it("PATCH 400 - schema lists paths, listed path, stale version", (done) => {
+        patch(
+          ListedCustomer,
+          { status: "stale", version: 2 },
+          (res, body, stored) => {
+            assert.equal(res.statusCode, 400);
+            assert.equal(body.name, "VersionError");
+            assert.equal(stored.status, "new");
+            assert.equal(stored.get("version"), 3);
+          },
+          done
+        );
+      });
+
+      it("PATCH 200 - schema lists paths, listed path, current version", (done) => {
+        patch(
+          ListedCustomer,
+          { status: "current", version: 3 },
+          (res, body, stored) => {
+            assert.equal(res.statusCode, 200);
+            assert.equal(stored.status, "current");
+            assert.equal(stored.get("version"), 4);
+          },
+          done
+        );
+      });
+
+      it("PATCH 200 - version is not selected, it is not written", (done) => {
+        patch(
+          HiddenCustomer,
+          { name: "Updated", version: 999 },
+          (res, body, stored) => {
+            assert.equal(res.statusCode, 200);
+            assert.equal(stored.name, "Updated");
+            assert.equal(stored.get("version"), 3);
+          },
+          done
+        );
+      });
+
+      it("PATCH 200 - schema without optimisticConcurrency, version is ignored", (done) => {
+        patch(
+          PlainCustomer,
+          { name: "Updated", version: 999 },
+          (res, body, stored) => {
+            assert.equal(res.statusCode, 200);
+            assert.equal(stored.name, "Updated");
+            assert.equal(stored.get("version"), 3);
+          },
+          done
+        );
+      });
     });
   });
 }

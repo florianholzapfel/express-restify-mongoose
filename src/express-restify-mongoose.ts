@@ -117,6 +117,8 @@ export function serve(
   }
 
   if (serveOptions.optimisticConcurrency && serveOptions.findOneAndUpdate) {
+    // The document is not loaded then, there is no version to compare the
+    // one of the request with, and mongoose checks none for findOneAndUpdate
     throw new TypeError(
       "express-restify-mongoose: the optimisticConcurrency option needs findOneAndUpdate: false"
     );
