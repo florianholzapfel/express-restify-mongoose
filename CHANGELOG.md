@@ -1,5 +1,13 @@
 # Changelog
 
+### Unreleased
+
+- new option `optimisticConcurrency`. `PATCH`, `PUT` and `POST /Model/:id` compare the version a request sends with the version of the document, for a model whose schema sets `optimisticConcurrency`: a request with a stale version is answered with `400` and a `VersionError`, and writes nothing. Before, the version of the request was dropped and mongoose checked the version it had loaded a moment before, so a client that wrote back a stale document overwrote the newer one. [#472](https://github.com/florianholzapfel/express-restify-mongoose/issues/472)
+  - the option needs `findOneAndUpdate: false`, `serve` throws without it.
+  - the version of the request is compared, it is never written. A request that sends no version, or `null`, is not checked.
+  - for a schema that lists the paths of `optimisticConcurrency`, the version is checked for the updates that modify one of them, as mongoose does.
+  - it has no effect for a schema without `optimisticConcurrency`.
+
 ### 9.2.2
 
 - **security:** the `contextFilter` of a model now applies to documents populated through a reference whose model depends on the document (`refPath`, a `ref` function) also when the request excludes their `_id`. The check added in 9.2.1 looks these documents up by their `_id`, and a `select` of the populate can leave it out: with `target: { type: ObjectId, refPath: "targetModel" }` and `Account` served with a `contextFilter`, `GET /Event?populate={"path":"target","select":"-_id"}` returned accounts that `GET /Account` does not return, and so did a populate below such a path. — CWE-863, CWE-200. [GHSA-vwpv-9vwv-mg49]
@@ -90,6 +98,7 @@
   - a virtual with a setter is not an alias, what it assigns can not be told: `schema.virtual("pin").set(function (v) { this.secret = v; })` still writes `secret` from a body with `pin`. List the name of such a virtual in `private` or `protected`. The same holds for a virtual with a getter that returns an excluded field.
 - **security:** the fields a discriminator of a path marks with `access` are now excluded. Only the discriminators of a model were looked at: with `schema.path("events").discriminator("Clicked", new Schema({ element: { type: String, access: "private" } }))`, `element` was returned, accepted in `query` and `sort`, listed by `distinct`, and written from a request body. `distinct` on such a field now answers with an empty list, as for any other excluded field. — CWE-200, CWE-915. [GHSA-j6mf-ch36-r7ww]
 - **security:** an error that is thrown while a query is built is now answered with `400` through `onError`, also when `contextFilter` calls `done` later, after a lookup for example. It was thrown outside of the request handler then, which ends the process: with such a filter, one `PATCH /Model/:id` with a body nested thousands of levels deep, which mongoose can not copy (`RangeError: Maximum call stack size exceeded`), stopped the server. — CWE-248. [GHSA-5cqx-pxwm-r83g]
+
   - this holds for every route and for the lookup of the document on routes with `findOneAndUpdate: false` or `findOneAndRemove: false`.
   - the depth of a body is not limited: the error is one of several that can be thrown there, and the size of a body is limited by the parser of the application.
 
@@ -136,11 +145,13 @@
   The function is not called for `distinct` queries, which never send a count.
 
 - new option `methods`, the routes `serve` registers for a model. A route that is left out does not exist: the request is answered by the application, with `404` on express, instead of by a middleware of the route. By default all routes are registered, as before.
+
   - the names are `get` (`GET /Model`), `getCount` (`GET /Model/count`), `getOne` (`GET /Model/:id`), `getShallow` (`GET /Model/:id/shallow`), `post` (`POST /Model`), `postOne` (`POST /Model/:id`), `put` (`PUT /Model/:id`), `patch` (`PATCH /Model/:id`), `delete` (`DELETE /Model`) and `deleteOne` (`DELETE /Model/:id`). `serve(app, Customer, { methods: ["get", "getCount", "getOne"] })` serves a model read-only.
   - `serve` throws on a name it does not know, a name with a typo would otherwise leave out a route unnoticed. The order of the names does not matter.
   - without `getCount`, `GET /Model/count` is a request for the document with the id `count` if `getOne` is registered.
 
 - **docs:** the `upsert` option is now documented and tested, it has been there without either. With `upsert: true`, `POST`, `PUT` and `PATCH /Model/:id` create the document if there is none with the id. Nothing changes in how it behaves:
+
   - the request is answered as an update, with `200`, and runs `preUpdate`, not `preCreate`. It creates documents on a server that leaves `post` out of `methods`.
   - the document is created without the required fields the request leaves out, with `runValidators` as well: the validators of an update only know the fields it sets.
   - it has no effect with `findOneAndUpdate: false`.

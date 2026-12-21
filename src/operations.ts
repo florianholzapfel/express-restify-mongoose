@@ -31,6 +31,7 @@ export function operations(
     | "limit"
     | "maxTimeMS"
     | "onError"
+    | "optimisticConcurrency"
     | "readPreference"
     | "runValidators"
     | "totalCountHeader"
@@ -419,6 +420,15 @@ export function operations(
 
     const schema = contextModel.schema;
     const versionKey = schema.options.versionKey;
+    // Read here: the version is removed from the body below, it is never
+    // written. A null is a version that was not sent.
+    const requestVersion: unknown =
+      options.optimisticConcurrency &&
+      schema.options.optimisticConcurrency &&
+      versionKey &&
+      isPlainObject(req.body)
+        ? req.body[versionKey] ?? undefined
+        : undefined;
 
     // The type of a path that holds one reference, or the type of the
     // elements of an array of references. Mongoose 6 names it ObjectID,
@@ -568,7 +578,46 @@ export function operations(
         req.erm.document?.set(key, value);
       }
 
-      req.erm.document
+      const document = req.erm.document;
+
+      // The version of the request is compared with the one of the loaded
+      // document, not set on it: mongoose writes a version that was set
+      // whenever it does not check versions for the save, which is so for a
+      // schema that lists the paths of optimisticConcurrency and for a
+      // version that is not selected. The time between this check and the
+      // update is covered by save(), with the version that was loaded.
+      if (document && versionKey && requestVersion !== undefined) {
+        let version: number;
+
+        try {
+          version = schema.path(versionKey).cast(requestVersion);
+        } catch (err) {
+          return errorHandler(err, req, res, next);
+        }
+
+        const modifiedPaths = document.modifiedPaths();
+        // With a list of paths mongoose checks the version of the updates
+        // that modify one of them
+        const listed: unknown = schema.options.optimisticConcurrency;
+        const isChecked =
+          !Array.isArray(listed) ||
+          modifiedPaths.some((path) => listed.includes(path));
+
+        if (
+          isChecked &&
+          document.isSelected(versionKey) &&
+          version !== document.get(versionKey)
+        ) {
+          return errorHandler(
+            new mongoose.Error.VersionError(document, version, modifiedPaths),
+            req,
+            res,
+            next
+          );
+        }
+      }
+
+      document
         ?.save()
         .then((item) => {
           // @ts-expect-error this is fine 🐶🔥
