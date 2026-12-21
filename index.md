@@ -292,6 +292,7 @@ const uri = restify.serve(router, model[, options])
 - [updateOperators](#updateoperators)
 - [findOneAndUpdate](#findoneandupdate)
 - [findOneAndRemove](#findoneandremove)
+- [optimisticConcurrency](#optimisticconcurrency)
 - [updateDeep](#updatedeep)
 - [methods](#methods)
 - [preMiddleware](#premiddleware)
@@ -598,6 +599,47 @@ Whether to use `.findOneAndUpdate()` or `.findById()` and then `.save()`, allowi
 <span class="label label-primary" title="type">boolean</span><span class="label label-success" title="default">true</span>
 
 Whether to use `.findOneAndDelete()` or to load the document and then call `.deleteOne()` on it, allowing document middleware to be called. For more information regarding mongoose middleware, [read the docs](http://mongoosejs.com/docs/middleware.html).
+
+#### optimisticConcurrency
+<span class="label label-primary" title="type">boolean</span><span class="label label-success" title="default">false</span><span class="label label-info" title="version">9.3.0</span>
+
+Whether `PATCH`, `PUT` and `POST /Model/:id` compare the version a request sends with the version of the document, for a model whose schema sets [optimisticConcurrency](https://mongoosejs.com/docs/guide.html#optimisticConcurrency). A request with a stale version is answered with `400` and a `VersionError`, and writes nothing.
+
+Without it the version of a request is dropped: mongoose checks the version it loaded a moment before, and a client that writes back a document it read earlier overwrites the changes made since.
+
+- The version is the [versionKey](https://mongoosejs.com/docs/guide.html#versionKey) of the schema, `__v` by default, as a client reads it from the API.
+- It is compared, it is never written. A version that is no number is answered with `400` and a `CastError`.
+- A request that sends no version, or `null`, is not checked. The option does not make clients send one, use [preUpdate](#preupdate) for that.
+- For a schema that lists the paths of `optimisticConcurrency`, the version is compared for the updates that modify one of them, as mongoose does.
+- It has no effect for a schema without `optimisticConcurrency`, and for a version the schema does not select.
+
+The option needs `findOneAndUpdate: false`, `serve` throws without it.
+
+##### Example
+
+```js
+const Customer = mongoose.model('Customer', new mongoose.Schema({
+  name: String
+}, {
+  optimisticConcurrency: true
+}))
+
+restify.serve(router, Customer, {
+  findOneAndUpdate: false,
+  optimisticConcurrency: true
+})
+```
+
+Response to `PATCH /Customer/5f1d7f3c2b1e4a0017a3c9d1` with `{ "name": "John", "__v": 0 }`, when the document was changed since it was read and has the version `1`:
+
+```js
+{
+  name: 'VersionError',
+  message: 'No matching document found for id "5f1d7f3c2b1e4a0017a3c9d1" version 0 modifiedPaths "name"',
+  version: 0,
+  modifiedPaths: ['name']
+}
+```
 
 #### updateDeep
 <span class="label label-primary" title="type">boolean</span><span class="label label-success" title="default">true</span><span class="label label-info" title="version">9.0.4</span>
