@@ -2385,9 +2385,9 @@ mongodb@~6.20.0:
     mongodb-connection-string-url "^3.0.2"
 
 mongoose@^8.22.1:
-  version "8.24.10"
-  resolved "https://registry.yarnpkg.com/mongoose/-/mongoose-8.24.10.tgz#eac4caba10758517a5707bad5867fbb03336d099"
-  integrity sha512-mvIBeudAZjSXteYMl66KA/2SJoTPAYqkkFLiZK5mzrquNDbDwmtvnK9azSRXKz0TWcCcc5ATG6WiOU0qsp2xNw==
+  version "8.24.14"
+  resolved "https://registry.yarnpkg.com/mongoose/-/mongoose-8.24.14.tgz#a072cfc277f28ec1afb0f8af73f93d586210500a"
+  integrity sha512-36tklw4dcWUY6Q/q5NB6Iaz+AnzvKwyYRHNGdBcd6eBMZYMyFIm3NyZCG+PMS90y1wQIIUPPZFR+b5GADO6jvw==
   dependencies:
     bson "^6.10.4"
     kareem "2.6.3"
